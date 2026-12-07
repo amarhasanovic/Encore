@@ -129,6 +129,15 @@ const artistKey = a => norm(a).replace(/dj/g, 'd').replace(/[^a-z0-9]+/g, ' ').t
 const diacriticCount = a => (String(a).match(/[čćšžđČĆŠŽĐ]/g) || []).length;
 const cleanName = a => String(a || '').replace(/\s+/g, ' ').trim();
 
+// Ista osoba pod različitim imenima (ključ = artistKey). Dopunjavaj po potrebi.
+const ARTIST_ALIASES = {
+  'dzej': 'Džej Ramadanovski',
+  'dzej ramadanovski ili nedeljko bajic baja': 'Džej Ramadanovski',
+  'nedeljko bajic baja': 'Nedjeljko Bajić Baja',
+  'dado': 'Dado Polumenta'
+};
+const aliasOf = a => ARTIST_ALIASES[artistKey(a)] || a;
+
 function artistStats() {
   const m = new Map();
   for (const s of db.songs) if (s.izvodjac) m.set(s.izvodjac, (m.get(s.izvodjac) || 0) + 1);
@@ -140,7 +149,7 @@ function bestVariant(variants, counts) {
 }
 // Vraća ime kako treba upisati; ako je novo pisanje "bolje" (ima kvačice), ispravlja i postojeće pjesme.
 function canonicalArtist(name) {
-  const v = cleanName(name); if (!v) return '';
+  const v = aliasOf(cleanName(name)); if (!v) return '';
   const k = artistKey(v), counts = artistStats();
   const same = [...counts.keys()].filter(a => artistKey(a) === k);
   if (!same.length) return v;
@@ -150,6 +159,8 @@ function canonicalArtist(name) {
 }
 // Spaja već postojeće duplikate (npr. "Mirkovic" i "Mirković"). Vraća broj ispravljenih pjesama.
 function mergeArtistVariants() {
+  let aliased = 0;
+  db.songs.forEach(s => { if (s.izvodjac) { const a = aliasOf(cleanName(s.izvodjac)); if (a !== s.izvodjac) { s.izvodjac = a; aliased++; } } });
   const counts = artistStats(), groups = new Map();
   for (const a of counts.keys()) { const k = artistKey(a); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(a); }
   let fixed = 0;
@@ -159,7 +170,7 @@ function mergeArtistVariants() {
     db.songs.forEach(s => { if (vars.includes(s.izvodjac) && s.izvodjac !== best) { s.izvodjac = best; fixed++; } });
   }
   db.songs.forEach(s => { const c = cleanName(s.izvodjac); if (c !== (s.izvodjac || '')) { s.izvodjac = c; fixed++; } });
-  return fixed;
+  return fixed + aliased;
 }
 
 // Padajuća lista izvođača ispod polja. Traži bez obzira na kvačice ("mirkovic" nađe "Mirković").
