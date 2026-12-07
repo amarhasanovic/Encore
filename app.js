@@ -9,7 +9,7 @@ const TEMPA = ['Brza', 'Srednja', 'Spora'];
 const VOKALI = ['Muški', 'Ženski', 'Duet', 'Oboje'];
 
 let db = { version: 1, songs: [], setlists: [] };
-let ui = { tab: 'pjesme', q: '', f: { zanr: '', tempo: '', vokal: '', lista: '', ton: '' }, sort: 'naslov', setlistId: null, editMode: false };
+let ui = { tab: 'pjesme', q: '', f: { zanr: '', tempo: '', vokal: '', lista: '', ton: '', tekst: '' }, sort: 'naslov', setlistId: null, editMode: false };
 
 const $ = s => document.querySelector(s);
 const view = $('#view');
@@ -29,7 +29,7 @@ function save() {
   catch (e) { toast('Greška pri snimanju: ' + e.message); }
 }
 function saveUi() {
-  try { localStorage.setItem(UI_KEY, JSON.stringify({ tab: ui.tab, setlistId: ui.setlistId, f: ui.f, sort: ui.sort })); } catch (e) { /* nije bitno */ }
+  try { localStorage.setItem(UI_KEY, JSON.stringify({ tab: ui.tab, setlistId: ui.setlistId, f: ui.f, sort: ui.sort, fontSize: ui.fontSize })); } catch (e) { /* nije bitno */ }
 }
 
 let toastTimer;
@@ -93,7 +93,7 @@ async function init() {
     catch (e) { view.innerHTML = `<div class="empty"><p>${esc(e.message)}</p></div>`; }
   }
   try { Object.assign(ui, JSON.parse(localStorage.getItem(UI_KEY) || '{}')); } catch (e) { /* prazno */ }
-  ui.f = Object.assign({ zanr: '', tempo: '', vokal: '', lista: '', ton: '' }, ui.f);
+  ui.f = Object.assign({ zanr: '', tempo: '', vokal: '', lista: '', ton: '', tekst: '' }, ui.f);
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   render();
 }
@@ -140,6 +140,8 @@ function filteredSongs() {
     if (f.vokal && s.vokal !== f.vokal) return false;
     if (f.ton && s.tonalitet !== f.ton) return false;
     if (f.lista && !(s.liste || []).includes(f.lista)) return false;
+    if (f.tekst === 'da' && !s.tekst) return false;
+    if (f.tekst === 'ne' && s.tekst) return false;
     if (words.length) {
       const hay = norm([s.naslov, s.izvodjac, s.ritam, s.napomena, s.tonalitet].join(' '));
       return words.every(w => hay.includes(w));
@@ -152,7 +154,8 @@ function filteredSongs() {
 }
 
 function songMeta(s) {
-  return `${s.tonalitet ? `<span class="badge">${esc(s.tonalitet)}</span>` : ''}
+  return `${s.tekst ? '<span class="badge txt" title="Ima tekst">♫</span>' : ''}
+    ${s.tonalitet ? `<span class="badge">${esc(s.tonalitet)}</span>` : ''}
     ${s.bpm ? `<span class="badge">${s.bpm}</span>` : ''}
     ${s.tempo ? `<span class="dot ${esc(s.tempo)}" title="${esc(s.tempo)}"></span>` : ''}`;
 }
@@ -281,6 +284,8 @@ function renderPjesme() {
         ${selectHtml('vokal', 'Vokal', VOKALI, f.vokal)}
         ${selectHtml('lista', 'Lista', allListe(), f.lista)}
         ${selectHtml('ton', 'Tonalitet', allTonaliteti(), f.ton)}
+        <select data-filter="tekst" class="${f.tekst ? 'on' : ''}"><option value="">Tekst</option>
+          <option value="da" ${f.tekst === 'da' ? 'selected' : ''}>Ima tekst</option><option value="ne" ${f.tekst === 'ne' ? 'selected' : ''}>Nema tekst</option></select>
         <select data-sort><option value="naslov" ${ui.sort === 'naslov' ? 'selected' : ''}>A–Ž po naslovu</option>
           <option value="izvodjac" ${ui.sort === 'izvodjac' ? 'selected' : ''}>A–Ž po izvođaču</option></select>
       </div>
@@ -293,7 +298,7 @@ function renderPjesme() {
     ui.f[sel.dataset.filter] = sel.value; sel.classList.toggle('on', !!sel.value); saveUi(); renderSongList();
   }));
   view.querySelector('[data-sort]').addEventListener('change', e => { ui.sort = e.target.value; saveUi(); renderSongList(); });
-  $('#clearF').addEventListener('click', () => { ui.q = ''; ui.f = { zanr: '', tempo: '', vokal: '', lista: '', ton: '' }; renderPjesme(); saveUi(); });
+  $('#clearF').addEventListener('click', () => { ui.q = ''; ui.f = { zanr: '', tempo: '', vokal: '', lista: '', ton: '', tekst: '' }; renderPjesme(); saveUi(); });
   renderSongList();
 }
 
@@ -333,6 +338,14 @@ function openSong(id) {
     </div>
     ${s.napomena ? `<div class="note">${esc(s.napomena)}</div>` : ''}
     ${(s.liste || []).length ? `<div class="tags">${s.liste.map(l => `<span class="tag">${esc(l)}</span>`).join('')}</div>` : ''}
+    <div class="textbox">
+      ${s.tekst
+        ? `<div class="textprev">${renderChordText(s.tekst.split('\n').slice(0, 6).join('\n'), s.transp || 0)}</div>
+           <div class="btnrow"><button class="btn small primary" data-a="text-show">♫ Tekst na bini</button>
+           <button class="btn small" data-a="text">Uredi tekst</button></div>`
+        : `<div class="sub" style="margin:0 0 8px">Nema teksta ni akorda.</div>
+           <button class="btn small primary" data-a="text">🔎 Nađi tekst i akorde</button>`}
+    </div>
     <div class="btnrow">
       <button class="btn primary" data-a="add">+ U setlistu</button>
       <button class="btn" data-a="stage">▶ Na bini</button>
@@ -343,6 +356,9 @@ function openSong(id) {
   sheet.querySelector('[data-a="add"]').onclick = () => chooseSetlist(id);
   sheet.querySelector('[data-a="stage"]').onclick = () => { closeModal(); openStage([{ s: id }], 0); };
   sheet.querySelector('[data-a="edit"]').onclick = () => editSong(id);
+  sheet.querySelector('[data-a="text"]').onclick = () => editText(id);
+  const ts = sheet.querySelector('[data-a="text-show"]');
+  if (ts) ts.onclick = () => { closeModal(); openStage([{ s: id }], 0); };
   sheet.querySelector('[data-a="del"]').onclick = async () => {
     if (await confirmBox(`Obrisati „${s.naslov}“?`, 'Obriši', true)) {
       db.songs = db.songs.filter(x => x.id !== id);
@@ -572,9 +588,145 @@ async function resetSongs() {
   } catch (e) { toast(e.message); }
 }
 
+/* ---------- TEKST I AKORDI ---------- */
+// Domaći sistem: H = si, B = si-bemol. Ako tekst nema nijedan H akord, tretira se kao međunarodni (B = si, Bb = si-bemol).
+const NOTE_IDX = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 10, H: 11 };
+const NAMES_DOM = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'G#', 'A', 'B', 'H'];
+const NAMES_INT = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'G#', 'A', 'Bb', 'B'];
+const CHORD_RE = /^([A-H])(#|b)?((?:maj|min|m|dim|aug|sus|add|M|\+|°|ø|-)?[0-9]*(?:(?:maj|sus|add|dim|b|#|\+|-)?[0-9]+)*)(?:\/([A-H])(#|b)?)?$/;
+const CHORD_EXTRA = /^(\||\|\||:\|\|?|\|\|?:|[x×]\d+|\d+[x×]|-+|\/|%|N\.?C\.?|\(|\))$/i;
+
+function isChord(tok) { return CHORD_RE.test(tok.replace(/^\(|\)$/g, '')); }
+function noteIndex(root, acc, dom) {
+  let i = root === 'B' && !dom ? 11 : NOTE_IDX[root];
+  if (acc === '#') i++; else if (acc === 'b') i--;
+  return (i + 12) % 12;
+}
+function transposeChord(tok, n, dom) {
+  if (!n) return tok;
+  const pre = tok.startsWith('(') ? '(' : '', post = tok.endsWith(')') ? ')' : '';
+  const core = tok.slice(pre.length, tok.length - post.length);
+  const m = core.match(CHORD_RE); if (!m) return tok;
+  const names = dom ? NAMES_DOM : NAMES_INT;
+  const shift = (r, a) => names[(noteIndex(r, a, dom) + n + 120) % 12];
+  return pre + shift(m[1], m[2]) + m[3] + (m[4] ? '/' + shift(m[4], m[5]) : '') + post;
+}
+function transposeKey(key, n) {
+  if (!key || !n) return key;
+  return key.replace(/[A-H](#|b)?m?/g, k => transposeChord(k, n, true));
+}
+function isChordLine(line) {
+  const toks = line.trim().split(/\s+/).filter(Boolean);
+  return toks.length > 0 && toks.some(isChord) && toks.every(t => isChord(t) || CHORD_EXTRA.test(t));
+}
+const LABEL_RE = /^\s*\[?(ref(ren)?|r|chorus|strofa|verse|v\d*|intro|outro|solo|bridge|most|kraj|pre-?chorus|instrumental|interludij)\b[^a-zčćšžđ]*\d*\]?\s*:?\s*$/i;
+
+// Vraća HTML s istaknutim akordima, transponovano za n polutonova.
+function renderChordText(text, n) {
+  // Domaći sistem (H) osim ako tekst ima B akorde, a nijedan H (npr. Ultimate Guitar).
+  const chordRoot = r => new RegExp(`(^|[\\s\\[(\\/])${r}(#|b|m|maj|sus|dim|aug|add|\\d|\\/|\\]|\\)|\\s|$)`, 'm').test(text);
+  const dom = chordRoot('H') || !chordRoot('B');
+  const out = [];
+  for (const raw of String(text).replace(/\r\n?/g, '\n').split('\n')) {
+    const line = raw.replace(/\t/g, '    ');
+    const dir = line.match(/^\s*\{\s*(\w+)\s*:?\s*(.*?)\s*\}\s*$/);
+    if (dir) {
+      const k = dir[1].toLowerCase();
+      if (['c', 'comment', 'ci', 'comment_italic', 'soc', 'start_of_chorus', 'sov', 'start_of_verse'].includes(k))
+        out.push(`<div class="lb">${esc(dir[2] || (k.startsWith('soc') || k === 'start_of_chorus' ? 'Refren' : ''))}</div>`);
+      continue;
+    }
+    if (/\[[^\]\s]+\]/.test(line) && !LABEL_RE.test(line)) {
+      // ChordPro: [Am]tekst
+      let chords = '', lyric = '', any = false;
+      const re = /\[([^\]]+)\]/g; let last = 0, m;
+      while ((m = re.exec(line))) {
+        lyric += line.slice(last, m.index); last = re.lastIndex;
+        if (!isChord(m[1])) { lyric += m[0]; continue; }
+        any = true;
+        const c = transposeChord(m[1], n, dom);
+        if (chords.length > lyric.length) lyric += ' '.repeat(chords.length - lyric.length);
+        chords += ' '.repeat(lyric.length - chords.length) + c + ' ';
+      }
+      lyric += line.slice(last);
+      if (any) out.push(`<div class="ch">${esc(chords.trimEnd())}</div>`);
+      out.push(`<div class="ly">${esc(lyric) || ' '}</div>`);
+      continue;
+    }
+    // "Intro: Am F C G" – oznaka pa akordi
+    const pm = line.match(/^(\s*[A-Za-zČĆŠŽĐčćšžđ][\wČĆŠŽĐčćšžđ .-]{0,20}:\s*)(.+)$/);
+    const pre = pm && isChordLine(pm[2]) ? pm[1] : '';
+    if (pre || isChordLine(line)) {
+      // Akordi iznad teksta: zadrži kolone
+      let res = pre, m; const re = /\S+/g; re.lastIndex = pre.length;
+      while ((m = re.exec(line))) {
+        const c = isChord(m[0]) ? transposeChord(m[0], n, dom) : m[0];
+        res += res.length < m.index ? ' '.repeat(m.index - res.length) : (res && !res.endsWith(' ') ? ' ' : '');
+        res += c;
+      }
+      out.push(`<div class="ch">${esc(res)}</div>`);
+      continue;
+    }
+    if (LABEL_RE.test(line)) { out.push(`<div class="lb">${esc(line.trim().replace(/^\[|\]$/g, ''))}</div>`); continue; }
+    out.push(`<div class="ly">${esc(line) || ' '}</div>`);
+  }
+  return out.join('');
+}
+
+function searchLinks(s) {
+  const q = `${s.naslov} ${s.izvodjac || ''}`.trim();
+  const g = x => 'https://www.google.com/search?q=' + encodeURIComponent(x);
+  return [
+    ['Google: akordi', g(`${q} akordi`)],
+    ['pesmarica.rs', g(`site:pesmarica.rs ${q}`)],
+    ['tekstovi.net', g(`site:tekstovi.net ${q}`)],
+    ['Ultimate Guitar', 'https://www.ultimate-guitar.com/search.php?search_type=title&value=' + encodeURIComponent(q)],
+    ['YouTube', 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q)]
+  ];
+}
+
+// Sheet: traži na internetu + zalijepi tekst.
+function editText(id) {
+  const s = songById(id); if (!s) return;
+  openModal(`
+    <div class="sheet-head"><div><h2>Tekst i akordi</h2><div class="sub">${esc(s.naslov)}${s.izvodjac ? ' · ' + esc(s.izvodjac) : ''}</div></div>
+      <button class="btn icon" data-close aria-label="Zatvori">✕</button></div>
+    <div class="label">1. Nađi na internetu</div>
+    <div class="btnrow links">${searchLinks(s).map(([n, u]) => `<a class="btn small" href="${esc(u)}" target="_blank" rel="noopener">${esc(n)} ↗</a>`).join('')}</div>
+    <div class="label">2. Kopiraj tekst s akordima i zalijepi ovdje</div>
+    <form class="form">
+      <textarea name="tekst" class="mono" rows="12" placeholder="[Am]Kad si [F]sama…&#10;&#10;ili akordi u redu iznad teksta:&#10;Am        F&#10;Kad si sama…">${esc(s.tekst || '')}</textarea>
+      <div class="btnrow">
+        <button class="btn primary">Snimi</button>
+        <button type="button" class="btn" data-paste>Zalijepi iz clipboarda</button>
+        ${s.tekst ? '<button type="button" class="btn danger" data-clear>Obriši tekst</button>' : ''}
+      </div>
+    </form>`);
+  const form = sheet.querySelector('form'), ta = form.tekst;
+  sheet.querySelector('[data-close]').onclick = closeModal;
+  sheet.querySelector('[data-paste]').onclick = async () => {
+    try {
+      const t = await navigator.clipboard.readText();
+      if (!t) return toast('Clipboard je prazan');
+      ta.value = ta.value.trim() ? ta.value.trimEnd() + '\n\n' + t : t;
+    } catch (e) { ta.focus(); toast('Drži prst u polju → Paste'); }
+  };
+  const clear = sheet.querySelector('[data-clear]');
+  if (clear) clear.onclick = async () => {
+    if (await confirmBox('Obrisati tekst ove pjesme?', 'Obriši', true)) { s.tekst = ''; s.transp = 0; save(); render(); toast('Tekst obrisan'); }
+  };
+  form.onsubmit = e => {
+    e.preventDefault();
+    s.tekst = ta.value.replace(/\r\n?/g, '\n').replace(/\s+$/, '');
+    save(); closeModal(); render(); toast(s.tekst ? 'Tekst snimljen' : 'Tekst obrisan');
+    if (s.tekst) openSong(id);
+  };
+}
+
 /* ---------- BINA (stage mode) ---------- */
 const stage = $('#stage');
-let st = { items: [], i: 0, wake: null };
+let st = { items: [], i: 0, wake: null, scroll: 0, raf: null };
+const SCROLL_SPEEDS = [0, 12, 22, 35]; // px u sekundi
 
 async function keepAwake() {
   try { if ('wakeLock' in navigator) st.wake = await navigator.wakeLock.request('screen'); } catch (e) { /* nije podržano */ }
@@ -588,6 +740,7 @@ function openStage(items, start = 0) {
   stage.classList.remove('hidden'); keepAwake(); drawStage();
 }
 function closeStage() {
+  stopScroll();
   stage.classList.add('hidden');
   if (st.wake) { st.wake.release().catch(() => {}); st.wake = null; }
 }
@@ -596,36 +749,130 @@ function itemLabel(it) {
   if (it.p !== undefined) return it.p || 'Pauza';
   const s = songById(it.s); return s ? s.naslov : '(obrisana)';
 }
+function defaultFont() { return Math.min(window.innerWidth, window.innerHeight) < 500 ? 17 : 24; }
+function currentSong() { const it = st.items[st.i]; return it && it.s ? songById(it.s) : null; }
+
+function stopScroll() { st.scroll = 0; if (st.raf) cancelAnimationFrame(st.raf); st.raf = null; }
+function startScroll() {
+  if (st.raf) cancelAnimationFrame(st.raf);
+  let lastT = null, acc = 0;
+  const step = t => {
+    const box = stage.querySelector('.stage-text');
+    if (!box || !st.scroll) { st.raf = null; return; }
+    if (lastT !== null) {
+      acc += SCROLL_SPEEDS[st.scroll] * (t - lastT) / 1000;
+      if (acc >= 1) { box.scrollTop += Math.floor(acc); acc -= Math.floor(acc); }
+    }
+    lastT = t; st.raf = requestAnimationFrame(step);
+  };
+  st.raf = requestAnimationFrame(step);
+}
+
 function drawStage() {
+  stopScroll();
   const it = st.items[st.i], next = st.items[st.i + 1];
   const total = st.items.length;
-  let body;
+  const nextBar = `<div class="stage-next"><span>${st.i > 0 ? '‹ ' + esc(itemLabel(st.items[st.i - 1])) : ''}</span>
+      <span>${next ? 'Sljedeća: <b>' + esc(itemLabel(next)) + '</b> ›' : '<b>Kraj setliste</b>'}</span></div>`;
+  const top = `<div class="stage-top"><span>${st.i + 1} / ${total}</span><button class="btn" data-stage-close>✕ Zatvori</button></div>`;
+  stage.classList.remove('textmode');
+
   if (it.p !== undefined) {
-    body = `<div class="stage-body stage-pause"><div class="stage-title">${esc(it.p || 'Pauza')}</div></div>`;
-  } else {
-    const s = songById(it.s) || { naslov: '(obrisana pjesma)' };
-    const badges = [
-      s.tonalitet && ['Tonalitet', s.tonalitet],
-      (s.bpm || s.tempo) && ['Tempo', s.bpm ? s.bpm + ' BPM' : s.tempo],
-      s.ritam && ['Ritam', s.ritam]
-    ].filter(Boolean);
-    body = `<div class="stage-body">
+    stage.innerHTML = top + `<div class="stage-body stage-pause"><div class="stage-title">${esc(it.p || 'Pauza')}</div></div>` + nextBar;
+    return;
+  }
+  const s = songById(it.s) || { naslov: '(obrisana pjesma)' };
+  const n = s.transp || 0;
+  const key = transposeKey(s.tonalitet, n);
+
+  if (s.tekst) {
+    stage.classList.add('textmode');
+    const fs = ui.fontSize || defaultFont();
+    stage.innerHTML = `
+      <div class="stage-top">
+        <div class="stage-head"><span class="cnt">${st.i + 1}/${total}</span>
+          <b>${esc(s.naslov)}</b><span class="art">${esc(s.izvodjac || '')}</span></div>
+        <button class="btn" data-stage-close>✕</button></div>
+      <div class="stage-chips">
+        ${key ? `<span class="chip">Ton <b>${esc(key)}</b>${n ? ` <small>(orig. ${esc(s.tonalitet)})</small>` : ''}</span>` : ''}
+        ${s.bpm || s.tempo ? `<span class="chip"><b>${s.bpm ? s.bpm + ' BPM' : esc(s.tempo)}</b></span>` : ''}
+        ${s.ritam ? `<span class="chip">${esc(s.ritam)}</span>` : ''}
+        ${s.napomena ? `<span class="chip note-chip">${esc(s.napomena)}</span>` : ''}
+      </div>
+      <div class="stage-text" style="font-size:${fs}px">${renderChordText(s.tekst, n)}<div class="end-space"></div></div>
+      <div class="stage-bar">
+        <button class="btn" data-st="prev" ${st.i === 0 ? 'disabled' : ''} aria-label="Prethodna">‹</button>
+        <button class="btn" data-st="fs-" aria-label="Manja slova">A−</button>
+        <button class="btn" data-st="fs+" aria-label="Veća slova">A+</button>
+        <button class="btn" data-st="tr-" aria-label="Pola tona niže">♭</button>
+        <span class="tr">${n > 0 ? '+' + n : n}</span>
+        <button class="btn" data-st="tr+" aria-label="Pola tona više">♯</button>
+        <button class="btn" data-st="scroll" aria-label="Auto-scroll">⏵</button>
+        <button class="btn" data-st="next" ${next ? '' : 'disabled'} aria-label="Sljedeća">›</button>
+      </div>
+      ${nextBar}`;
+    return;
+  }
+
+  const badges = [
+    key && ['Tonalitet', key],
+    (s.bpm || s.tempo) && ['Tempo', s.bpm ? s.bpm + ' BPM' : s.tempo],
+    s.ritam && ['Ritam', s.ritam]
+  ].filter(Boolean);
+  stage.innerHTML = top + `<div class="stage-body">
       <div class="stage-title">${esc(s.naslov)}</div>
       <div class="stage-artist">${esc(s.izvodjac || '')}${s.vokal ? ' · ' + esc(s.vokal) + ' vokal' : ''}</div>
       ${badges.length ? `<div class="stage-badges">${badges.map(([k, v]) => `<div class="stage-badge"><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div>` : ''}
       ${s.napomena ? `<div class="stage-note">${esc(s.napomena)}</div>` : ''}
-    </div>`;
-  }
-  stage.innerHTML = `
-    <div class="stage-top"><span>${st.i + 1} / ${total}</span><button class="btn" data-stage-close>✕ Zatvori</button></div>
-    ${body}
-    <div class="stage-next"><span>${st.i > 0 ? '‹ ' + esc(itemLabel(st.items[st.i - 1])) : ''}</span>
-      <span>${next ? 'Sljedeća: <b>' + esc(itemLabel(next)) + '</b> ›' : '<b>Kraj setliste</b>'}</span></div>`;
+    </div>` + nextBar;
 }
 function stageGo(d) {
   const n = st.i + d;
   if (n < 0 || n >= st.items.length) return;
   st.i = n; drawStage();
+}
+// Pedala / strelica dole: ako ima teksta, prvo skrola stranicu, na kraju teksta ide na sljedeću pjesmu.
+function stagePage(d) {
+  const box = stage.querySelector('.stage-text');
+  if (box) {
+    const page = box.clientHeight * 0.85;
+    const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
+    const atTop = box.scrollTop <= 2;
+    if (d > 0 && !atEnd) { box.scrollTop += page; return; }
+    if (d < 0 && !atTop) { box.scrollTop -= page; return; }
+  }
+  stageGo(d);
+}
+
+function stageAction(a) {
+  const s = currentSong();
+  if (a === 'prev') return stageGo(-1);
+  if (a === 'next') return stageGo(1);
+  if (a === 'fs-' || a === 'fs+') {
+    ui.fontSize = Math.max(12, Math.min(56, (ui.fontSize || defaultFont()) + (a === 'fs+' ? 2 : -2))); saveUi();
+    const box = stage.querySelector('.stage-text'); if (box) box.style.fontSize = ui.fontSize + 'px';
+    return;
+  }
+  if ((a === 'tr-' || a === 'tr+') && s) {
+    let n = (s.transp || 0) + (a === 'tr+' ? 1 : -1);
+    if (n > 6) n -= 12; if (n < -6) n += 12;
+    s.transp = n; save();
+    const box = stage.querySelector('.stage-text'), top = box ? box.scrollTop : 0, sc = st.scroll;
+    drawStage();
+    const nb = stage.querySelector('.stage-text'); if (nb) nb.scrollTop = top;
+    if (sc) { st.scroll = sc; startScroll(); markScroll(); }
+    return;
+  }
+  if (a === 'scroll') {
+    st.scroll = (st.scroll + 1) % SCROLL_SPEEDS.length;
+    if (st.scroll) startScroll(); else stopScroll();
+    markScroll();
+  }
+}
+function markScroll() {
+  const b = stage.querySelector('[data-st="scroll"]'); if (!b) return;
+  b.textContent = st.scroll ? '⏵' + st.scroll : '⏵';
+  b.classList.toggle('primary', !!st.scroll);
 }
 
 let touchX = null, touchY = null, swiped = false;
@@ -633,18 +880,23 @@ stage.addEventListener('touchstart', e => { touchX = e.touches[0].clientX; touch
 stage.addEventListener('touchend', e => {
   if (touchX === null) return;
   const dx = e.changedTouches[0].clientX - touchX, dy = e.changedTouches[0].clientY - touchY;
-  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { swiped = true; stageGo(dx < 0 ? 1 : -1); }
+  if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) { swiped = true; stageGo(dx < 0 ? 1 : -1); }
   touchX = null;
 });
 stage.addEventListener('click', e => {
   if (e.target.closest('[data-stage-close]')) { closeStage(); return; }
+  const b = e.target.closest('[data-st]');
+  if (b) { if (!b.disabled) stageAction(b.dataset.st); return; }
   if (swiped) { swiped = false; return; }
+  if (stage.classList.contains('textmode')) return; // u tekstu tap ne mijenja pjesmu (da ne promaši dok skrolaš)
   stageGo(e.clientX < window.innerWidth * 0.33 ? -1 : 1);
 });
 document.addEventListener('keydown', e => {
   if (stage.classList.contains('hidden')) { if (e.key === 'Escape' && !modal.classList.contains('hidden')) closeModal(); return; }
-  if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); stageGo(1); }
-  else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); stageGo(-1); }
+  if (['ArrowRight', 'Enter'].includes(e.key)) { e.preventDefault(); stageGo(1); }
+  else if (['ArrowLeft', 'Backspace'].includes(e.key)) { e.preventDefault(); stageGo(-1); }
+  else if (['ArrowDown', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); stagePage(1); }
+  else if (['ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); stagePage(-1); }
   else if (e.key === 'Escape') closeStage();
 });
 

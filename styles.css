@@ -212,3 +212,39 @@ button { cursor: pointer; }
   background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 999px; font-weight: 600;
   z-index: 40; font-size: 15px; max-width: 90vw; text-align: center;
 }
+
+/* Tekst i akordi */
+.badge.txt { color: var(--accent); background: rgba(245, 165, 36, .14); }
+.mono, .stage-text, .textprev { font-family: "SF Mono", ui-monospace, Menlo, Consolas, "Roboto Mono", monospace; }
+.form textarea.mono { min-height: 38dvh; font-size: 14px; line-height: 1.35; white-space: pre; overflow-x: auto; }
+.sheet .label { font-size: 13px; color: var(--muted); margin: 14px 0 8px; }
+.sheet .links { margin: 0; }
+.sheet a.btn { text-decoration: none; display: inline-block; color: var(--text); }
+.textbox { background: var(--bg3); border-radius: 12px; padding: 12px; margin: 12px 0 4px; }
+.textprev { font-size: 13px; line-height: 1.3; overflow: hidden; margin-bottom: 10px; max-height: 8.5em; white-space: pre; }
+.textbox .btnrow { margin-top: 0; }
+.ch { color: var(--accent); font-weight: 700; white-space: pre; }
+.ly { white-space: pre-wrap; }
+.lb { color: var(--muted); font-weight: 700; font-style: italic; margin-top: .6em; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+
+/* Bina s tekstom */
+.stage.textmode { padding-left: 14px; padding-right: 14px; }
+.stage-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; overflow: hidden; }
+.stage-head b { color: #fff; font-size: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage-head .art { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage-head .cnt { flex-shrink: 0; }
+.stage-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.chip { background: #161616; border: 1px solid #333; border-radius: 999px; padding: 3px 10px; font-size: 15px; color: #bbb; }
+.chip b { color: var(--accent); }
+.chip small { color: #777; }
+.note-chip { color: #ddd; border-color: #554; }
+.stage-text {
+  flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; line-height: 1.25;
+  padding: 6px 4px; color: #f4f4f4; user-select: text; -webkit-user-select: text;
+}
+.stage-text .end-space { height: 40vh; }
+.stage-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 0; border-top: 1px solid #222; }
+.stage-bar .btn { background: #1a1a1a; border-color: #333; color: #ddd; min-width: 42px; height: 42px; padding: 0 8px; }
+.stage-bar .btn.primary { background: var(--accent); color: var(--accent-ink); }
+.stage-bar .tr { color: var(--accent); font-weight: 700; min-width: 24px; text-align: center; font-variant-numeric: tabular-nums; }
+.stage.textmode .stage-next { padding-top: 6px; font-size: 15px; }
