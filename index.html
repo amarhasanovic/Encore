@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="bs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121214">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Repertoar">
+<title>Repertoar</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="titlewrap"><button id="back" class="btn icon hidden" aria-label="Nazad">‹</button><h1 id="title">Pjesme</h1></div>
+    <div class="topbar-actions" id="topActions"></div>
+  </header>
+  <main id="view"></main>
+  <nav class="tabbar">
+    <button data-tab="pjesme" class="active"><span class="ico">♪</span><span>Pjesme</span></button>
+    <button data-tab="setliste"><span class="ico">☰</span><span>Setliste</span></button>
+    <button data-tab="vise"><span class="ico">⋯</span><span>Više</span></button>
+  </nav>
+</div>
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="sheet" id="sheet"></div></div>
+<div id="stage" class="stage hidden"></div>
+<div id="toast" class="toast hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>
