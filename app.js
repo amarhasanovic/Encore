@@ -43,10 +43,11 @@ function toast(msg) {
 const modal = $('#modal'), sheet = $('#sheet');
 let modalOnClose = null;
 function openModal(html, onClose) {
+  sheet.onclick = null; sheet.onchange = null;
   sheet.innerHTML = html; modal.classList.remove('hidden'); sheet.scrollTop = 0; modalOnClose = onClose || null;
 }
 function closeModal() {
-  modal.classList.add('hidden'); sheet.innerHTML = '';
+  modal.classList.add('hidden'); sheet.innerHTML = ''; sheet.onclick = null; sheet.onchange = null;
   const cb = modalOnClose; modalOnClose = null; if (cb) cb();
 }
 modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
@@ -480,6 +481,7 @@ function renderSetlist() {
   view.innerHTML = `
     <div class="setlist-head">
       <button class="btn primary small" data-act="pick">+ Pjesme</button>
+      <button class="btn small" data-act="suggest">✨ Prijedlog</button>
       <button class="btn small" data-act="pause">+ Pauza</button>
       <button class="btn small" data-act="edit-mode">${edit ? 'Gotovo' : 'Redoslijed'}</button>
       <button class="btn small" data-act="rename">Preimenuj</button>
@@ -723,9 +725,164 @@ function editText(id) {
   };
 }
 
+/* ---------- ŠTA DALJE? (prijedlozi na uređaju, bez interneta) ---------- */
+const TEMPO_RANK = { Spora: 1, Srednja: 2, Brza: 3 };
+const PLAYED_KEY = 'repertoar.played';
+let sugOpts = { tempo: 'isto', zanr: 'isti', vokal: false };
+
+// "Večer" traje do 8 ujutro, pa svirka preko ponoći ostaje ista večer.
+function eveningId() { const d = new Date(Date.now() - 8 * 3600e3); return d.toISOString().slice(0, 10); }
+function loadPlayed() {
+  try { const p = JSON.parse(localStorage.getItem(PLAYED_KEY) || '{}'); if (p.day === eveningId()) return new Set(p.ids || []); } catch (e) { /* prazno */ }
+  return new Set();
+}
+let played = loadPlayed();
+function savePlayed() { try { localStorage.setItem(PLAYED_KEY, JSON.stringify({ day: eveningId(), ids: [...played] })); } catch (e) { /* nije bitno */ } }
+function markPlayed(id) { if (!id) return; if (eveningId() !== (JSON.parse(localStorage.getItem(PLAYED_KEY) || '{}').day)) played = new Set(); played.add(id); savePlayed(); }
+
+// Tonalitet → pozicija u kvintnom krugu (molovi preko paralelnog dura). "Gm / Dm" → uzima prvi.
+function parseKey(k) {
+  const m = String(k || '').match(/([A-H])(#|b)?(m(?!aj))?/);
+  if (!m) return null;
+  const pc = noteIndex(m[1], m[2], true), minor = !!m[3];
+  const major = minor ? (pc + 3) % 12 : pc;
+  return { pc, minor, fifths: (major * 7) % 12 };
+}
+function keyRelation(a, b) {
+  const A = parseKey(a), B = parseKey(b);
+  if (!A || !B) return null;
+  if (A.pc === B.pc && A.minor === B.minor) return 'isti';
+  let d = Math.abs(A.fifths - B.fifths); d = Math.min(d, 12 - d);
+  if (d === 0) return 'paralelni';
+  if (A.pc === B.pc) return 'istoimeni';
+  if (d === 1) return 'susjedni';
+  if (d === 2) return 'blizu';
+  return 'daleko';
+}
+function tempoRank(s) {
+  if (s.bpm) return s.bpm >= 118 ? 3 : s.bpm >= 92 ? 2 : 1;
+  return TEMPO_RANK[s.tempo] || 0;
+}
+
+// Vraća [{s, score, why[]}] sortirano.
+function suggest(ref, exclude, recentArtists) {
+  const rt = tempoRank(ref);
+  const res = [];
+  for (const s of db.songs) {
+    if (exclude.has(s.id) || s.id === ref.id) continue;
+    if (sugOpts.zanr === 'isti' && ref.zanr && s.zanr !== ref.zanr) continue;
+    if (sugOpts.zanr !== 'isti' && sugOpts.zanr !== 'bilo' && s.zanr !== sugOpts.zanr) continue;
+    let score = 0; const why = [];
+
+    const rel = keyRelation(ref.tonalitet, s.tonalitet);
+    const kp = { isti: 30, paralelni: 26, susjedni: 18, istoimeni: 10, blizu: 6, daleko: 0 }[rel];
+    if (kp !== undefined) { score += kp; if (kp >= 18) why.push(rel === 'isti' ? 'isti ton' : rel === 'paralelni' ? 'paralelni ton' : 'susjedni ton'); }
+    else score += 7; // nepoznat tonalitet – neutralno
+
+    const st2 = tempoRank(s);
+    if (rt && st2) {
+      const d = st2 - rt;
+      let tp = 0;
+      if (sugOpts.tempo === 'isto') tp = d === 0 ? 25 : Math.abs(d) === 1 ? 10 : 0;
+      else if (sugOpts.tempo === 'dizi') tp = d === 1 ? 25 : d === 2 ? 18 : d === 0 ? (rt === 3 ? 22 : 8) : -20;
+      else tp = d === -1 ? 25 : d === -2 ? 18 : d === 0 ? (rt === 1 ? 22 : 8) : -20;
+      score += tp;
+      if (ref.bpm && s.bpm) {
+        const diff = s.bpm - ref.bpm;
+        const ok = sugOpts.tempo === 'isto' ? Math.abs(diff) <= 6 : sugOpts.tempo === 'dizi' ? diff > 0 && diff <= 20 : diff < 0 && diff >= -20;
+        if (ok) { score += 8; why.push(`${s.bpm} BPM`); }
+      }
+      if (tp >= 18) why.push(d === 0 ? 'isti tempo' : d > 0 ? 'brža' : 'sporija');
+    } else score += 6;
+
+    if (ref.zanr && s.zanr === ref.zanr) { score += 12; if (sugOpts.zanr !== 'isti') why.push('isti žanr'); }
+    if (sugOpts.vokal && ref.vokal && s.vokal && s.vokal !== ref.vokal) { score += 14; why.push(s.vokal.toLowerCase() + ' vokal'); }
+    if (s.ritam && ref.ritam && s.ritam === ref.ritam) { score += 6; why.push('isti ritam'); }
+    const shared = (s.liste || []).filter(l => (ref.liste || []).includes(l)).length;
+    score += Math.min(shared, 3) * 3;
+    if (s.izvodjac && recentArtists.has(s.izvodjac)) score -= 35;
+    if (s.tekst) score += 2;
+    res.push({ s, score, why });
+  }
+  // Mala nasumičnost među jednakima da prijedlozi nisu uvijek isti
+  res.forEach(r => r.score += Math.random() * 3);
+  return res.sort((a, b) => b.score - a.score);
+}
+
+// ctx: { ref: song, items: niz stavki (setlista ili lista na bini), pos: indeks iza kojeg se ubacuje, onPick(song, play) }
+function openSuggestions(ctx) {
+  const ref = ctx.ref;
+  if (!ref) { toast('Nema pjesme za poređenje – dodaj ili otvori neku pjesmu'); return; }
+  const draw = () => {
+    const exclude = new Set([...played, ...ctx.items.filter(i => i.s).map(i => i.s)]);
+    const recent = new Set(ctx.items.slice(Math.max(0, ctx.pos - 2), ctx.pos + 1).map(i => songById(i.s)?.izvodjac).filter(Boolean));
+    if (ref.izvodjac) recent.add(ref.izvodjac);
+    const list = suggest(ref, exclude, recent).slice(0, 10);
+    const seg = (name, opts) => `<div class="seg">${opts.map(([v, l]) => `<button type="button" class="${sugOpts[name] === v ? 'on' : ''}" data-opt="${name}" data-v="${v}">${l}</button>`).join('')}</div>`;
+    const key = ref.tonalitet ? ` · ${esc(ref.tonalitet)}` : '';
+    sheet.innerHTML = `
+      <div class="sheet-head"><div><h2>Šta dalje?</h2><div class="sub">Poslije: <b>${esc(ref.naslov)}</b>${key}${ref.bpm ? ' · ' + ref.bpm + ' BPM' : ref.tempo ? ' · ' + esc(ref.tempo) : ''}</div></div>
+        <button class="btn icon" data-close aria-label="Zatvori">✕</button></div>
+      <div class="sugopts">
+        ${seg('tempo', [['smiri', '↓ Smiri'], ['isto', 'Isti tempo'], ['dizi', '↑ Diži']])}
+        <div class="sugrow">
+          <select data-zanr>${[['isti', 'Isti žanr'], ['bilo', 'Bilo koji žanr'], ...ZANROVI.map(z => [z, z])].map(([v, l]) => `<option value="${esc(v)}" ${sugOpts.zanr === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+          <button type="button" class="btn small ${sugOpts.vokal ? 'primary' : ''}" data-opt="vokal">Mijenjaj vokal</button>
+        </div>
+      </div>
+      <ul class="list sug">${list.map(({ s, why }) => `<li class="row" data-sug="${esc(s.id)}">
+          <div class="main"><div class="t">${esc(s.naslov)}</div><div class="a">${esc(s.izvodjac || '—')}</div>
+          ${why.length ? `<div class="why">${why.slice(0, 3).map(w => `<span>${esc(w)}</span>`).join('')}</div>` : ''}</div>
+          <div class="meta">${songMeta(s)}</div>
+          <button class="btn small" data-q="${esc(s.id)}" aria-label="Ubaci kao sljedeću">+ Sljedeća</button>
+          ${ctx.canPlay ? `<button class="btn small primary" data-play="${esc(s.id)}" aria-label="Sviraj sada">▶</button>` : ''}
+        </li>`).join('') || '<li class="empty"><p>Nema prijedloga s ovim uslovima. Probaj „Bilo koji žanr“.</p></li>'}</ul>
+      <div class="sugfoot">Večeras svirano: ${played.size} <button class="linkbtn" data-reset-played>Nova večer</button></div>`;
+  };
+  openModal('');
+  draw();
+  sheet.onclick = e => {
+    const t = e.target;
+    if (t.closest('[data-close]')) { closeModal(); return; }
+    const o = t.closest('[data-opt]');
+    if (o) { const n = o.dataset.opt; sugOpts[n] = n === 'vokal' ? !sugOpts.vokal : o.dataset.v; draw(); return; }
+    if (t.closest('[data-reset-played]')) { played = new Set(); savePlayed(); draw(); toast('Nova večer – svirano resetovano'); return; }
+    const q = t.closest('[data-q]'), pl = t.closest('[data-play]');
+    if (q || pl) { const s = songById((q || pl).dataset.q || (pl && pl.dataset.play)); closeModal(); ctx.onPick(s, !!pl); return; }
+    const row = t.closest('[data-sug]');
+    if (row) { const s = songById(row.dataset.sug); closeModal(); ctx.onPick(s, false); }
+  };
+  sheet.onchange = e => { if (e.target.matches('[data-zanr]')) { sugOpts.zanr = e.target.value; draw(); } };
+}
+
+// Prijedlog iz setliste (dodaje na kraj).
+function suggestForSetlist(l) {
+  const songs = l.items.filter(i => i.s);
+  const last = songs.length ? songById(songs[songs.length - 1].s) : null;
+  openSuggestions({
+    ref: last, items: l.items, pos: l.items.length - 1, canPlay: false,
+    onPick: s => { l.items.push({ s: s.id }); save(); render(); toast(`Dodano: ${s.naslov}`); }
+  });
+}
+
+// Prijedlog s bine (ubacuje iza trenutne).
+function suggestOnStage() {
+  let ref = null;
+  for (let i = st.i; i >= 0 && !ref; i--) if (st.items[i].s) ref = songById(st.items[i].s);
+  openSuggestions({
+    ref, items: st.items, pos: st.i, canPlay: true,
+    onPick: (s, play) => {
+      st.items.splice(st.i + 1, 0, { s: s.id }); save();
+      if (play) stageGo(1); else { drawStage(); toast(`Sljedeća: ${s.naslov}`); }
+    }
+  });
+}
+
 /* ---------- BINA (stage mode) ---------- */
 const stage = $('#stage');
-let st = { items: [], i: 0, wake: null, scroll: 0, raf: null };
+let st = { items: [], i: 0, wake: null, scroll: 0, raf: null, shownId: null, shownAt: 0 };
+const PLAYED_AFTER_MS = 20000; // pjesma se računa kao svirana ako je bila na ekranu 20+ s
+function notePlayed() { if (st.shownId && Date.now() - st.shownAt >= PLAYED_AFTER_MS) markPlayed(st.shownId); st.shownId = null; }
 const SCROLL_SPEEDS = [0, 12, 22, 35]; // px u sekundi
 
 async function keepAwake() {
@@ -740,6 +897,7 @@ function openStage(items, start = 0) {
   stage.classList.remove('hidden'); keepAwake(); drawStage();
 }
 function closeStage() {
+  notePlayed();
   stopScroll();
   stage.classList.add('hidden');
   if (st.wake) { st.wake.release().catch(() => {}); st.wake = null; }
@@ -772,9 +930,10 @@ function drawStage() {
   stopScroll();
   const it = st.items[st.i], next = st.items[st.i + 1];
   const total = st.items.length;
+  if (it.s !== st.shownId) { notePlayed(); st.shownId = it.s || null; st.shownAt = Date.now(); }
   const nextBar = `<div class="stage-next"><span>${st.i > 0 ? '‹ ' + esc(itemLabel(st.items[st.i - 1])) : ''}</span>
       <span>${next ? 'Sljedeća: <b>' + esc(itemLabel(next)) + '</b> ›' : '<b>Kraj setliste</b>'}</span></div>`;
-  const top = `<div class="stage-top"><span>${st.i + 1} / ${total}</span><button class="btn" data-stage-close>✕ Zatvori</button></div>`;
+  const top = `<div class="stage-top"><span>${st.i + 1} / ${total}</span><div class="stage-actions"><button class="btn" data-st="ideas">✨ Šta dalje?</button><button class="btn" data-stage-close>✕ Zatvori</button></div></div>`;
   stage.classList.remove('textmode');
 
   if (it.p !== undefined) {
@@ -792,7 +951,7 @@ function drawStage() {
       <div class="stage-top">
         <div class="stage-head"><span class="cnt">${st.i + 1}/${total}</span>
           <b>${esc(s.naslov)}</b><span class="art">${esc(s.izvodjac || '')}</span></div>
-        <button class="btn" data-stage-close>✕</button></div>
+        <div class="stage-actions"><button class="btn" data-st="ideas" aria-label="Šta dalje?">✨</button><button class="btn" data-stage-close>✕</button></div></div>
       <div class="stage-chips">
         ${key ? `<span class="chip">Ton <b>${esc(key)}</b>${n ? ` <small>(orig. ${esc(s.tonalitet)})</small>` : ''}</span>` : ''}
         ${s.bpm || s.tempo ? `<span class="chip"><b>${s.bpm ? s.bpm + ' BPM' : esc(s.tempo)}</b></span>` : ''}
@@ -846,6 +1005,7 @@ function stagePage(d) {
 
 function stageAction(a) {
   const s = currentSong();
+  if (a === 'ideas') return suggestOnStage();
   if (a === 'prev') return stageGo(-1);
   if (a === 'next') return stageGo(1);
   if (a === 'fs-' || a === 'fs+') {
@@ -892,7 +1052,8 @@ stage.addEventListener('click', e => {
   stageGo(e.clientX < window.innerWidth * 0.33 ? -1 : 1);
 });
 document.addEventListener('keydown', e => {
-  if (stage.classList.contains('hidden')) { if (e.key === 'Escape' && !modal.classList.contains('hidden')) closeModal(); return; }
+  if (!modal.classList.contains('hidden')) { if (e.key === 'Escape') { closeModal(); } return; }
+  if (stage.classList.contains('hidden')) return;
   if (['ArrowRight', 'Enter'].includes(e.key)) { e.preventDefault(); stageGo(1); }
   else if (['ArrowLeft', 'Backspace'].includes(e.key)) { e.preventDefault(); stageGo(-1); }
   else if (['ArrowDown', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); stagePage(1); }
@@ -918,6 +1079,7 @@ document.addEventListener('click', async e => {
   if (act === 'new-setlist') { const nl = await newSetlist(); if (nl) { ui.setlistId = nl.id; render(); } return; }
   if (act === 'stage-list' && l) return openStage(l.items, 0);
   if (act === 'pick' && l) return pickSongs();
+  if (act === 'suggest' && l) return suggestForSetlist(l);
   if (act === 'pause' && l) { const p = await inputBox('Pauza / napomena', 'Pauza', 'Dodaj'); if (p) { l.items.push({ p }); save(); render(); } return; }
   if (act === 'edit-mode') { ui.editMode = !ui.editMode; return render(); }
   if (act === 'rename' && l) { const n = await inputBox('Naziv setliste', l.naziv); if (n) { l.naziv = n; save(); render(); } return; }

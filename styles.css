@@ -149,7 +149,7 @@ button { cursor: pointer; }
 
 /* Modal */
 .modal {
-  position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 20;
+  position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 35;
   display: flex; align-items: flex-end; justify-content: center;
 }
 .sheet {
@@ -248,3 +248,24 @@ button { cursor: pointer; }
 .stage-bar .btn.primary { background: var(--accent); color: var(--accent-ink); }
 .stage-bar .tr { color: var(--accent); font-weight: 700; min-width: 24px; text-align: center; font-variant-numeric: tabular-nums; }
 .stage.textmode .stage-next { padding-top: 6px; font-size: 15px; }
+
+/* Šta dalje? */
+.stage-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.seg { display: flex; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 3px; }
+.seg button { flex: 1; background: none; border: 0; border-radius: 8px; padding: 8px 6px; font-weight: 600; color: var(--muted); }
+.seg button.on { background: var(--accent); color: var(--accent-ink); }
+.sugopts { display: grid; gap: 8px; margin: 10px 0 6px; }
+.sugrow { display: flex; gap: 8px; }
+.sugrow select { flex: 1; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; font-size: 15px; }
+.list.sug { margin: 0 -18px; border-top: 1px solid var(--line); }
+.list.sug .row { gap: 8px; }
+.list.sug .row .btn.small { padding: 7px 9px; flex-shrink: 0; }
+.why { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.why span { font-size: 11px; color: var(--accent); background: rgba(245, 165, 36, .12); border-radius: 999px; padding: 1px 7px; }
+.sugfoot { color: var(--muted); font-size: 13px; padding-top: 10px; display: flex; gap: 10px; align-items: baseline; }
+@media (max-width: 420px) { .list.sug .row .meta { display: none; } }
+.sheet { overflow-x: hidden; }
+.sugrow select { min-width: 0; }
+.sugrow .btn { flex-shrink: 0; }
+.list.sug .row .main { min-width: 0; }
+.sugopts { grid-template-columns: minmax(0, 1fr); }
