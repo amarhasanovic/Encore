@@ -110,6 +110,15 @@ button { cursor: pointer; }
 }
 .check.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 
+.row.sel { background: rgba(245, 165, 36, .10); }
+.bulkbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 10px 16px; background: var(--bg3); border-top: 1px solid var(--line);
+}
+.bulk-info { display: flex; align-items: baseline; gap: 12px; }
+.bulk-info b { font-size: 18px; }
+.bulkbar .btnrow { margin: 0; }
+
 .empty { text-align: center; color: var(--muted); padding: 48px 24px; }
 .empty p { margin: 0 0 16px; }
 

@@ -11,6 +11,7 @@ Web aplikacija (PWA) za repertoar i setliste benda. Radi na iPadu, iPhoneu i lap
 ## Šta ima
 
 - **Pjesme**: pretraga (bez obzira na č/ć/š/ž), filteri po žanru, tempu, vokalu, listi i tonalitetu; dodavanje, uređivanje i brisanje pjesama.
+- **Grupne izmjene**: Pjesme → Odaberi → označi više pjesama (ili „Odaberi prikazane“) → Uredi / + U setlistu / Obriši.
 - **Setliste**: pravljenje, kopiranje, redoslijed, pauze.
 - **Bina**: velik prikaz pjesme s tonalitetom, tempom i ritmom; tap ili swipe za sljedeću/prethodnu, radi i s Bluetooth pedalom (strelice / Page Up/Down); ekran se ne gasi.
 - **Backup**: izvoz i uvoz JSON fajla (Više → Izvezi backup).
