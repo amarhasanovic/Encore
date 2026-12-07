@@ -305,3 +305,18 @@ button { cursor: pointer; }
 .sync-wait { color: var(--accent); }
 .sync-err { color: var(--danger); }
 #syncBox .code { font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace; color: var(--text); letter-spacing: .03em; }
+.label-s { font-size: 13px; color: var(--muted); margin: 12px 0 6px; }
+.members { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.member { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.member:last-child { border-bottom: 0; }
+.member .mname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.member .mname small { color: var(--muted); }
+.member select { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: 14px; }
+
+/* Samo pregled: sakrij sve što mijenja repertoar */
+body.readonly [data-act="new-song"], body.readonly [data-act="select-on"], body.readonly [data-act="new-setlist"],
+body.readonly [data-act="pick"], body.readonly [data-act="suggest"], body.readonly [data-act="pause"],
+body.readonly [data-act="edit-mode"], body.readonly [data-act="rename"], body.readonly [data-act="dup"],
+body.readonly [data-act="del-list"], body.readonly [data-act="import"], body.readonly [data-act="reset"],
+body.readonly [data-a="add"], body.readonly [data-a="edit"], body.readonly [data-a="del"], body.readonly [data-a="text"],
+body.readonly .handle, body.readonly [data-st="ideas"], body.readonly .draghint { display: none !important; }
