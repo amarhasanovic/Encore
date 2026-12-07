@@ -150,8 +150,14 @@ async function start(code, pending) {
       role = await becomeMember(pending);
     }
   } catch (e) {
-    if (e.code === 'bad-invite' || (pending && pending.mode === 'join')) {
-      leaveLocal(); App.toast(e.code === 'bad-invite' ? e.message : errorText(e)); return;
+    if (pending && !String(e.code).includes('network') && !String(e.code).includes('unavailable')) {
+      // Pravljenje/ulazak nije uspio – ne ostavljaj uređaj "zaglavljen" s tim kodom.
+      const msg = e.code === 'bad-invite' ? e.message
+        : String(e.code).includes('permission-denied') && pending.mode === 'create'
+          ? 'Baza je odbila pravljenje benda. Provjeri da su u Firebaseu objavljena nova pravila (Firestore Database → Rules → zalijepi firestore.rules → Publish), pa pokušaj ponovo.'
+          : errorText(e);
+      leaveLocal(); setStatus({ msg }); App.toast(pending.mode === 'create' ? 'Bend nije napravljen' : msg);
+      return;
     }
     setStatus({ state: 'error', msg: errorText(e) }); return;
   }
@@ -174,6 +180,7 @@ function leaveLocal() {
   stop(); localStorage.removeItem(BAND_KEY); localStorage.removeItem(PENDING_KEY);
   setStatus({ state: 'off', msg: '' });
 }
+// Uređaj zaglavljen u bendu kojem nema pristup (npr. starija verzija): očisti bez pitanja o članstvu.
 function onListenError(e) {
   if (String(e.code).includes('permission-denied') && loaded.members) {
     // Bio je član, a sada baza odbija – vođa ga je uklonio
@@ -382,6 +389,7 @@ function renderBox(el) {
     el.innerHTML = `
       <p>Svi članovi benda vide iste pjesme, setliste i tekstove, i izmjene se pojave kod svih za par sekundi. Radi i bez interneta.</p>
       <p>U bend se ulazi samo preko pozivnog linka koji pošalje vođa benda. Vođa bira ko smije uređivati, a ko samo gledati.</p>
+      ${status.msg ? `<p class="sync-err">⚠ ${esc(status.msg)}</p>` : ''}
       <div class="btnrow"><button class="btn primary" data-sync="create">Napravi bend</button></div>
       <p style="margin-top:10px">Dobio si link? Samo ga otvori – aplikacija te pita da uđeš u bend.</p>`;
   } else {
@@ -398,7 +406,7 @@ function renderBox(el) {
       ${members.size ? `<div class="label-s">Članovi (${members.size}):</div>${memberList()}` : ''}
       <div class="btnrow" style="margin-top:12px">
         ${owner ? '<button class="btn" data-sync="revoke">Poništi sve pozivne linkove</button>' : ''}
-        <button class="btn danger" data-sync="leave">${owner ? 'Odspoji ovaj uređaj' : 'Napusti bend'}</button>
+        <button class="btn danger" data-sync="leave">${owner || !role ? 'Odspoji ovaj uređaj' : 'Napusti bend'}</button>
       </div>
       <p style="margin-top:10px">Lične stvari ostaju samo na ovom uređaju: transpozicija, veličina slova na bini i „večeras svirano“.</p>`;
   }
@@ -423,6 +431,7 @@ async function onBoxClick(e) {
   }
   const a = t.closest('[data-sync]')?.dataset.sync; if (!a) return;
   if (a === 'create') {
+    status.msg = '';
     if (!navigator.onLine) return App.toast('Za pravljenje benda treba internet');
     if (!await App.confirmBox(`Napraviti zajednički repertoar? ${App.db.songs.length} pjesama i ${App.db.setlists.length} setlista s ovog uređaja ide u bazu, a ti postaješ vođa benda.`, 'Napravi')) return;
     const name = await askName(); if (name === null) return;
@@ -445,6 +454,7 @@ async function onBoxClick(e) {
   }
   if (a === 'leave') {
     const owner = role === 'owner';
+    if (!role) { leaveLocal(); App.toast('Odspojeno'); return; } // nije ni ušao u bend
     const msg = owner
       ? 'Odspojiti ovaj uređaj? Ostaješ vođa, ali za povratak na ovaj uređaj ti treba pozivni link (napravi ga s drugog uređaja ili prije odspajanja). Podaci ostaju na uređaju.'
       : 'Napustiti bend? Podaci ostaju na ovom uređaju, ali se više ne sinhronizuju. Za povratak ti treba novi pozivni link.';
