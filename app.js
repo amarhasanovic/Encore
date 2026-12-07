@@ -24,9 +24,25 @@ const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(
 const songById = id => db.songs.find(s => s.id === id);
 const setlistById = id => db.setlists.find(l => l.id === id);
 
-function save() {
+function saveLocal() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); }
   catch (e) { toast('Greška pri snimanju: ' + e.message); }
+}
+// Snimi lokalno i javi sinhronizaciji (sync.js) da pošalje izmjene bendu.
+function save() {
+  saveLocal();
+  window.dispatchEvent(new Event('encore:changed'));
+}
+const bandConnected = () => !!(window.EncoreSync && window.EncoreSync.connected());
+
+/* Lične postavke po pjesmi (ne dijele se s bendom): transpozicija */
+const TRANSP_KEY = 'repertoar.transp';
+let transpMap = {};
+try { transpMap = JSON.parse(localStorage.getItem(TRANSP_KEY) || '{}'); } catch (e) { transpMap = {}; }
+const getTransp = id => transpMap[id] || 0;
+function setTransp(id, n) {
+  if (n) transpMap[id] = n; else delete transpMap[id];
+  try { localStorage.setItem(TRANSP_KEY, JSON.stringify(transpMap)); } catch (e) { /* nije bitno */ }
 }
 function saveUi() {
   try { localStorage.setItem(UI_KEY, JSON.stringify({ tab: ui.tab, setlistId: ui.setlistId, f: ui.f, sort: ui.sort, fontSize: ui.fontSize })); } catch (e) { /* nije bitno */ }
@@ -95,6 +111,11 @@ async function init() {
   }
   try { Object.assign(ui, JSON.parse(localStorage.getItem(UI_KEY) || '{}')); } catch (e) { /* prazno */ }
   ui.f = Object.assign({ zanr: '', tempo: '', vokal: '', lista: '', ton: '', tekst: '' }, ui.f);
+  if (db.songs) {
+    let moved = false;
+    db.songs.forEach(x => { if ('transp' in x) { if (x.transp) setTransp(x.id, x.transp); delete x.transp; moved = true; } });
+    if (moved) saveLocal();
+  }
   if (db.songs && mergeArtistVariants()) save();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   render();
@@ -112,6 +133,14 @@ function setHeader(title, actionsHtml = '', back = false) {
   $('#title').textContent = title;
   $('#topActions').innerHTML = actionsHtml;
   $('#back').classList.toggle('hidden', !back);
+}
+
+// Osvježi prikaz poslije izmjena koje su stigle od benda, bez gubljenja fokusa u pretrazi.
+function refreshFromRemote() {
+  if (drag) return setTimeout(refreshFromRemote, 400);
+  if (ui.tab === 'pjesme' && $('#songlist')) { renderSongList(); return; }
+  if (ui.tab === 'setliste' && ui.setlistId && !setlistById(ui.setlistId)) ui.setlistId = null;
+  render();
 }
 
 function render() {
@@ -423,7 +452,7 @@ function openSong(id) {
     ${(s.liste || []).length ? `<div class="tags">${s.liste.map(l => `<span class="tag">${esc(l)}</span>`).join('')}</div>` : ''}
     <div class="textbox">
       ${s.tekst
-        ? `<div class="textprev">${renderChordText(s.tekst.split('\n').slice(0, 6).join('\n'), s.transp || 0)}</div>
+        ? `<div class="textprev">${renderChordText(s.tekst.split('\n').slice(0, 6).join('\n'), getTransp(s.id))}</div>
            <div class="btnrow"><button class="btn small primary" data-a="text-show">♫ Tekst na bini</button>
            <button class="btn small" data-a="text">Uredi tekst</button></div>`
         : `<div class="sub" style="margin:0 0 8px">Nema teksta ni akorda.</div>
@@ -621,6 +650,7 @@ function renderVise() {
       <div class="stat"><b>${s.filter(x => x.tonalitet).length}</b><span>s upisanim tonalitetom</span></div>
       <div class="stat"><b>${db.setlists.length}</b><span>setlista</span></div>
     </div></div>
+    <div class="section"><h2>Bend – zajednički repertoar</h2><div id="syncBox"><p>Učitavam sinhronizaciju…</p></div></div>
     <div class="section"><h2>Backup</h2>
       <p>Podaci su sačuvani samo na ovom uređaju. Izvezi backup povremeno, a preko istog fajla prebaciš repertoar na drugi iPad ili iPhone, ili ga pošalješ ostatku benda.</p>
       <div class="btnrow">
@@ -636,6 +666,8 @@ function renderVise() {
     <div class="section"><h2>Instalacija</h2>
       <p>U Safariju: Share → Add to Home Screen. Nakon prvog otvaranja aplikacija radi i bez interneta.</p></div>`;
   $('#importFile').addEventListener('change', importFile);
+  if (window.EncoreSync) window.EncoreSync.renderBox($('#syncBox'));
+  else setTimeout(() => { const b = $('#syncBox'); if (b && !window.EncoreSync) b.innerHTML = '<p>Sinhronizacija nije učitana. Osvježi stranicu dok ima interneta.</p>'; }, 4000);
 }
 
 async function exportData() {
@@ -660,13 +692,13 @@ async function importFile(e) {
     const songs = Array.isArray(data) ? data : data.songs;
     if (!Array.isArray(songs) || !songs.every(s => s && s.id && s.naslov !== undefined)) throw new Error('Ovo nije backup repertoara.');
     const setlists = Array.isArray(data.setlists) ? data.setlists : db.setlists;
-    if (!await confirmBox(`Uvesti ${songs.length} pjesama i ${setlists.length} setlista? Trenutni podaci na ovom uređaju se zamjenjuju.`, 'Uvezi', true)) return;
+    if (!await confirmBox(`Uvesti ${songs.length} pjesama i ${setlists.length} setlista? ${bandConnected() ? 'Ovo zamjenjuje podatke CIJELOG BENDA.' : 'Trenutni podaci na ovom uređaju se zamjenjuju.'}`, 'Uvezi', true)) return;
     db = { version: 1, songs, setlists }; mergeArtistVariants(); save(); ui.setlistId = null; render(); toast('Backup uvezen');
   } catch (err) { toast('Greška: ' + err.message); }
 }
 
 async function resetSongs() {
-  if (!await confirmBox('Vratiti pjesme na početni spisak? Izmjene pjesama se brišu.', 'Vrati', true)) return;
+  if (!await confirmBox(bandConnected() ? 'Vratiti pjesme na početni spisak za CIJELI BEND? Sve izmjene i dodane pjesme se brišu svima.' : 'Vratiti pjesme na početni spisak? Izmjene pjesama se brišu.', 'Vrati', true)) return;
   try {
     db.songs = await loadSeed();
     const ids = new Set(db.songs.map(s => s.id));
@@ -800,7 +832,7 @@ function editText(id) {
   };
   const clear = sheet.querySelector('[data-clear]');
   if (clear) clear.onclick = async () => {
-    if (await confirmBox('Obrisati tekst ove pjesme?', 'Obriši', true)) { s.tekst = ''; s.transp = 0; save(); render(); toast('Tekst obrisan'); }
+    if (await confirmBox('Obrisati tekst ove pjesme?', 'Obriši', true)) { s.tekst = ''; setTransp(s.id, 0); save(); render(); toast('Tekst obrisan'); }
   };
   form.onsubmit = e => {
     e.preventDefault();
@@ -1026,7 +1058,7 @@ function drawStage() {
     return;
   }
   const s = songById(it.s) || { naslov: '(obrisana pjesma)' };
-  const n = s.transp || 0;
+  const n = getTransp(s.id);
   const key = transposeKey(s.tonalitet, n);
 
   if (s.tekst) {
@@ -1099,9 +1131,9 @@ function stageAction(a) {
     return;
   }
   if ((a === 'tr-' || a === 'tr+') && s) {
-    let n = (s.transp || 0) + (a === 'tr+' ? 1 : -1);
+    let n = getTransp(s.id) + (a === 'tr+' ? 1 : -1);
     if (n > 6) n -= 12; if (n < -6) n += 12;
-    s.transp = n; save();
+    setTransp(s.id, n);
     const box = stage.querySelector('.stage-text'), top = box ? box.scrollTop : 0, sc = st.scroll;
     drawStage();
     const nb = stage.querySelector('.stage-text'); if (nb) nb.scrollTop = top;
@@ -1277,5 +1309,13 @@ document.addEventListener('click', async e => {
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
+
+// Veza za sync.js (ES modul)
+window.EncoreApp = {
+  get db() { return db; },
+  set db(v) { db = v; },
+  saveLocal, refresh: refreshFromRemote, toast, confirmBox, inputBox, esc, render,
+  loadSeed, get tab() { return ui.tab; }
+};
 
 init();

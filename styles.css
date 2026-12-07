@@ -295,3 +295,13 @@ button { cursor: pointer; }
 .row.dragging .handle { cursor: grabbing; color: var(--accent); }
 .row.shifting { transition: transform .15s ease; }
 .draghint { color: var(--muted); font-size: 12px; padding: 6px 16px 0; }
+
+/* Sinhronizacija */
+.syncdot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; cursor: pointer; }
+.syncdot.ok { background: #3ecf6e; }
+.syncdot.wait { background: var(--accent); }
+.syncdot.err { background: var(--danger); }
+.sync-ok { color: #3ecf6e; }
+.sync-wait { color: var(--accent); }
+.sync-err { color: var(--danger); }
+#syncBox .code { font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace; color: var(--text); letter-spacing: .03em; }

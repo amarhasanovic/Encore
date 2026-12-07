@@ -18,7 +18,13 @@ Web aplikacija (PWA) za repertoar i setliste benda. Radi na iPadu, iPhoneu i lap
 - **Bina**: velik prikaz pjesme s tonalitetom, tempom i ritmom; tap ili swipe za sljedeću/prethodnu, radi i s Bluetooth pedalom (←/→ pjesma, ↑/↓ ili Page Up/Down lista tekst pa prelazi na sljedeću); ekran se ne gasi.
 - **Backup**: izvoz i uvoz JSON fajla (Više → Izvezi backup).
 
-Podaci se čuvaju lokalno na uređaju (localStorage). Početni spisak je u `data/songs.json` (675 pjesama iz `Repertoar_zajednicki.xlsx`).
+## Zajednički repertoar (bend)
+
+Više → **Napravi bend** šalje podatke u Firebase (Firestore) i daje link za poziv ostalim članovima. Svi vide iste pjesme, setliste i tekstove; izmjene stižu za par sekundi, a offline izmjene se pošalju kad se vrati internet. Transpozicija, veličina slova i „večeras svirano“ ostaju lični (po uređaju).
+
+Podešavanje Firebasea (jednom): Authentication → Sign-in method → **Anonymous** uključiti; Firestore Database napraviti; Rules zamijeniti sadržajem `firestore.rules`. Kod: `sync.js`, SDK je u `vendor/firebase.js` (da radi offline).
+
+Bez benda se podaci čuvaju lokalno na uređaju (localStorage). Početni spisak je u `data/songs.json` (675 pjesama iz `Repertoar_zajednicki.xlsx`).
 
 ## Razvoj
 
