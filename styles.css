@@ -320,3 +320,7 @@ body.readonly [data-act="edit-mode"], body.readonly [data-act="rename"], body.re
 body.readonly [data-act="del-list"], body.readonly [data-act="import"], body.readonly [data-act="reset"],
 body.readonly [data-a="add"], body.readonly [data-a="edit"], body.readonly [data-a="del"], body.readonly [data-a="text"],
 body.readonly .handle, body.readonly [data-st="ideas"], body.readonly .draghint { display: none !important; }
+/* U bendu: brisanje pjesama, uvoz backupa i vraćanje početnog spiska samo za vođu */
+body.nodelete [data-a="del"], body.nodelete [data-bulk="delete"],
+body.nodelete [data-act="import"], body.nodelete [data-act="reset"] { display: none !important; }
+body.nodelete .owner-only { display: none !important; }

@@ -20,7 +20,7 @@ Web aplikacija (PWA) za repertoar i setliste benda. Radi na iPadu, iPhoneu i lap
 
 ## Zajednički repertoar (bend)
 
-Više → **Napravi bend**: podaci s uređaja idu u Firebase (Firestore), a ti postaješ **vođa**. U bend se ulazi samo preko **pozivnog linka** koji vođa napravi: *Link za uređivanje* ili *Link samo za gledanje*. Vođa vidi članove, mijenja im uloge (Samo gleda / Uređuje / Vođa), uklanja ih i može poništiti sve stare linkove. Pravila u bazi (`firestore.rules`) to provode – bez člana nema ni čitanja ni pisanja.
+Više → **Napravi bend**: podaci s uređaja idu u Firebase (Firestore), a ti postaješ **vođa**. U bend se ulazi samo preko **pozivnog linka** koji vođa napravi: *Link za uređivanje* ili *Link samo za gledanje*. Pjesme **briše samo vođa** (ostali ih mogu dodavati i mijenjati; uvoz backupa i vraćanje početnog spiska su također samo za vođu). Vođa vidi članove, mijenja im uloge (Samo gleda / Uređuje / Vođa), uklanja ih i može poništiti sve stare linkove. Pravila u bazi (`firestore.rules`) to provode – bez člana nema ni čitanja ni pisanja.
 
 Izmjene stižu kod svih za par sekundi; offline izmjene se pošalju kad se vrati internet. Transpozicija, veličina slova i „večeras svirano“ ostaju lični (po uređaju).
 

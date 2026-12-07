@@ -4,7 +4,8 @@ rules_version = '2';
 // - Podatke benda vide samo članovi (bands/{kod}/members/{uid}).
 // - Član se postaje samo: (a) kao osnivač benda, ili (b) preko važećeg pozivnog linka (invites/{token}),
 //   i to tačno s ulogom koju je vođa upisao u link.
-// - viewer = samo gleda, editor = mijenja pjesme i setliste, owner = još i članovi i pozivni linkovi.
+// - viewer = samo gleda, editor = dodaje i mijenja pjesme i setliste (ne briše pjesme),
+//   owner = još i briše pjesme, upravlja članovima i pozivnim linkovima.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /bands/{band} {
@@ -23,9 +24,11 @@ service cloud.firestore {
       allow create: if signedIn() && band.size() >= 12
         && request.resource.data.owner == request.auth.uid;
 
+      // Pjesme: članovi s pravom uređivanja dodaju i mijenjaju, ali BRISATI može samo vođa.
       match /songs/{id} {
         allow read: if isMember();
-        allow write: if canEdit();
+        allow create, update: if canEdit();
+        allow delete: if isOwner();
       }
       match /setlists/{id} {
         allow read: if isMember();

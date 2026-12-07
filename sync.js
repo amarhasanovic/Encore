@@ -1,5 +1,6 @@
 // Encore – zajednički repertoar benda preko Firebase Firestore.
 //
+// Brisanje pjesama: samo vođa (ostali ih mogu dodavati i mijenjati).
 // Struktura u bazi:
 //   bands/{kod}                 { owner: uid, created }
 //   bands/{kod}/members/{uid}   { role: 'owner'|'editor'|'viewer', name, invite?, joined }
@@ -174,7 +175,7 @@ async function start(code, pending) {
 function stop() {
   unsub.forEach(u => { try { u(); } catch (e) { /* prazno */ } });
   unsub = []; ready = false; band = null; role = null; members = new Map();
-  document.body.classList.remove('readonly');
+  document.body.classList.remove('readonly', 'nodelete');
 }
 function leaveLocal() {
   stop(); localStorage.removeItem(BAND_KEY); localStorage.removeItem(PENDING_KEY);
@@ -206,6 +207,7 @@ function onMembers(s) {
   loaded.members = true;
   const was = role; role = me.role;
   document.body.classList.toggle('readonly', role === 'viewer');
+  document.body.classList.toggle('nodelete', role !== 'owner');
   if (was && was !== role) App.toast('Tvoja uloga u bendu: ' + ROLE_LABEL[role]);
   if (was !== role) App.refresh();
   setStatus({});
@@ -303,7 +305,7 @@ function revertLocal() {
 async function pushDiff() {
   if (!ready || !band || !fb) return;
   if (!role) { clearTimeout(diffTimer); diffTimer = setTimeout(pushDiff, 500); return; } // uloga još nije stigla
-  const db = App.db, ops = [];
+  const db = App.db; let ops = [];
   for (const kind of KINDS) {
     const localMap = new Map((db[kind] || []).map(o => [o.id, o]));
     for (const [id, o] of localMap) if (snap[kind].get(id) !== canon(o)) ops.push(['set', kind, id, o]);
@@ -311,6 +313,17 @@ async function pushDiff() {
   }
   if (!ops.length) return;
   if (!canEdit()) { revertLocal(); return; }
+  if (role !== 'owner') {
+    // Brisanje pjesama je samo za vođu – vrati obrisane pjesme
+    const blocked = ops.filter(([op, kind]) => op === 'del' && kind === 'songs');
+    if (blocked.length) {
+      blocked.forEach(([, , id]) => { const o = remoteObj.songs.get(id); if (o) db.songs.push(structuredClone(o)); });
+      ops = ops.filter(o => !blocked.includes(o));
+      App.saveLocal(); App.refresh();
+      App.toast('Samo vođa benda može brisati pjesme');
+      if (!ops.length) return;
+    }
+  }
   for (const [op, kind, id, o] of ops) {
     if (op === 'set') { snap[kind].set(id, canon(o)); remoteObj[kind].set(id, structuredClone(o)); }
     else { snap[kind].delete(id); remoteObj[kind].delete(id); }

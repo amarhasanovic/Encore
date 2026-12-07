@@ -658,7 +658,7 @@ function renderVise() {
         <button class="btn" data-act="import">Uvezi backup</button>
         <input type="file" id="importFile" accept=".json,application/json" class="hidden">
       </div></div>
-    <div class="section"><h2>Početni spisak</h2>
+    <div class="section owner-only"><h2>Početni spisak</h2>
       <p>Vraća pjesme na spisak iz Excela. Tvoje izmjene i dodane pjesme se brišu, setliste ostaju.</p>
       <button class="btn danger" data-act="reset">Vrati početni spisak</button></div>
     <div class="section"><h2>Na bini</h2>
