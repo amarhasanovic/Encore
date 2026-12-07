@@ -548,10 +548,11 @@ function renderSetlist() {
   const edit = ui.editMode;
   let n = 0;
   const rows = l.items.map((it, i) => {
-    const controls = edit ? `<div class="reorder">
+    const handle = `<span class="handle" data-handle aria-label="Povuci za promjenu redoslijeda" title="Povuci">≡</span>`;
+    const controls = (edit ? `<div class="reorder">
         <button class="btn" data-up="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Gore">↑</button>
         <button class="btn" data-down="${i}" ${i === l.items.length - 1 ? 'disabled' : ''} aria-label="Dole">↓</button>
-        <button class="btn danger" data-rm="${i}" aria-label="Ukloni">✕</button></div>` : '';
+        <button class="btn danger" data-rm="${i}" aria-label="Ukloni">✕</button></div>` : '') + handle;
     if (it.p !== undefined) {
       return `<li class="row pause" data-idx="${i}"><span class="num">—</span><div class="main"><div class="t">${esc(it.p || 'Pauza')}</div></div>${controls}</li>`;
     }
@@ -559,19 +560,20 @@ function renderSetlist() {
     if (!s) return `<li class="row" data-idx="${i}"><span class="num">${n}</span><div class="main"><div class="t">(obrisana pjesma)</div></div>${controls}</li>`;
     return `<li class="row" data-idx="${i}"><span class="num">${n}</span>
       <div class="main"><div class="t">${esc(s.naslov)}</div><div class="a">${esc(s.izvodjac || '—')}${s.ritam ? ' · ' + esc(s.ritam) : ''}</div></div>
-      ${edit ? controls : `<div class="meta">${songMeta(s)}</div>`}</li>`;
+      ${edit ? '' : `<div class="meta">${songMeta(s)}</div>`}${controls}</li>`;
   }).join('');
   view.innerHTML = `
     <div class="setlist-head">
       <button class="btn primary small" data-act="pick">+ Pjesme</button>
       <button class="btn small" data-act="suggest">✨ Prijedlog</button>
       <button class="btn small" data-act="pause">+ Pauza</button>
-      <button class="btn small" data-act="edit-mode">${edit ? 'Gotovo' : 'Redoslijed'}</button>
+      <button class="btn small" data-act="edit-mode">${edit ? 'Gotovo' : 'Uredi'}</button>
       <button class="btn small" data-act="rename">Preimenuj</button>
       <button class="btn small" data-act="dup">Kopiraj</button>
       <button class="btn small danger" data-act="del-list">Obriši</button>
     </div>
-    ${l.items.length ? `<ul class="list">${rows}</ul>` : `<div class="empty"><p>Setlista je prazna.</p><button class="btn primary" data-act="pick">+ Dodaj pjesme</button></div>`}`;
+    ${l.items.length > 1 ? '<div class="draghint">Povuci ≡ gore ili dole za promjenu redoslijeda</div>' : ''}
+    ${l.items.length ? `<ul class="list" id="setlist-rows">${rows}</ul>` : `<div class="empty"><p>Setlista je prazna.</p><button class="btn primary" data-act="pick">+ Dodaj pjesme</button></div>`}`;
 }
 
 function pickSongs() {
@@ -1144,9 +1146,71 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Escape') closeStage();
 });
 
+
+/* ---------- drag & drop redoslijeda u setlisti (prst i miš) ---------- */
+let drag = null;
+view.addEventListener('pointerdown', e => {
+  const h = e.target.closest('[data-handle]'); if (!h) return;
+  const l = ui.setlistId && setlistById(ui.setlistId); if (!l) return;
+  const row = h.closest('[data-idx]'); if (!row) return;
+  e.preventDefault();
+  try { h.setPointerCapture(e.pointerId); } catch (err) { /* stariji browseri */ }
+  const rows = [...view.querySelectorAll('#setlist-rows > [data-idx]')];
+  const from = rows.indexOf(row);
+  drag = {
+    l, h, row, rows, from, to: from, startY: e.clientY, lastY: e.clientY, scroll0: view.scrollTop,
+    mids: rows.map(r => { const b = r.getBoundingClientRect(); return b.top + view.scrollTop + b.height / 2; }),
+    height: row.getBoundingClientRect().height, timer: null
+  };
+  row.classList.add('dragging');
+  rows.forEach(r => { if (r !== row) r.classList.add('shifting'); });
+  drag.timer = setInterval(dragAutoScroll, 16);
+});
+function dragUpdate() {
+  const d = drag; if (!d) return;
+  const dy = d.lastY - d.startY + (view.scrollTop - d.scroll0);
+  d.row.style.transform = `translateY(${dy}px)`;
+  const center = d.mids[d.from] + dy;
+  let to = 0;
+  d.mids.forEach((m, i) => { if (i !== d.from && m < center) to++; });
+  d.to = to;
+  d.rows.forEach((r, i) => {
+    if (i === d.from) return;
+    let shift = 0;
+    if (d.from < d.to && i > d.from && i <= d.to) shift = -d.height;
+    if (d.to < d.from && i >= d.to && i < d.from) shift = d.height;
+    r.style.transform = shift ? `translateY(${shift}px)` : '';
+  });
+}
+function dragAutoScroll() {
+  if (!drag) return;
+  const b = view.getBoundingClientRect(), edge = 70;
+  let v = 0;
+  if (drag.lastY < b.top + edge) v = -Math.ceil((b.top + edge - drag.lastY) / 6);
+  else if (drag.lastY > b.bottom - edge) v = Math.ceil((drag.lastY - (b.bottom - edge)) / 6);
+  if (v) { view.scrollTop += v; dragUpdate(); }
+}
+view.addEventListener('pointermove', e => { if (!drag) return; e.preventDefault(); drag.lastY = e.clientY; dragUpdate(); });
+function dragEnd() {
+  const d = drag; if (!d) return;
+  drag = null; clearInterval(d.timer);
+  // Indeksi redova = indeksi u setlisti (svaka stavka je jedan red)
+  if (d.to !== d.from) {
+    const [it] = d.l.items.splice(d.from, 1);
+    d.l.items.splice(d.to, 0, it);
+    save();
+  }
+  dragJustEnded = true; setTimeout(() => { dragJustEnded = false; }, 50);
+  render();
+}
+let dragJustEnded = false;
+view.addEventListener('pointerup', dragEnd);
+view.addEventListener('pointercancel', dragEnd);
+
 /* ---------- klikovi u glavnom prikazu ---------- */
 document.addEventListener('click', async e => {
   if (!stage.classList.contains('hidden') || e.target.closest('#modal')) return;
+  if (e.target.closest('[data-handle]') || dragJustEnded) return;
   const t = e.target;
   const act = t.closest('[data-act]')?.dataset.act;
   const l = ui.setlistId && setlistById(ui.setlistId);

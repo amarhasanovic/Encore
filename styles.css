@@ -283,3 +283,15 @@ button { cursor: pointer; }
 .ac-item small { color: var(--muted); }
 .ac-hint { font-size: 13px; color: var(--accent); }
 .ac-hint b { color: var(--text); }
+
+/* Drag & drop u setlisti */
+.handle {
+  flex-shrink: 0; width: 40px; height: 40px; margin: -6px -8px -6px 0; display: grid; place-items: center;
+  color: var(--muted); font-size: 22px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
+  border-radius: 8px;
+}
+.handle:hover { background: var(--bg3); color: var(--text); }
+.row.dragging { position: relative; z-index: 5; background: var(--bg3); box-shadow: 0 8px 24px rgba(0,0,0,.55); transition: none; }
+.row.dragging .handle { cursor: grabbing; color: var(--accent); }
+.row.shifting { transition: transform .15s ease; }
+.draghint { color: var(--muted); font-size: 12px; padding: 6px 16px 0; }
