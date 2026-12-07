@@ -95,6 +95,7 @@ async function init() {
   }
   try { Object.assign(ui, JSON.parse(localStorage.getItem(UI_KEY) || '{}')); } catch (e) { /* prazno */ }
   ui.f = Object.assign({ zanr: '', tempo: '', vokal: '', lista: '', ton: '', tekst: '' }, ui.f);
+  if (db.songs && mergeArtistVariants()) save();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   render();
 }
@@ -120,6 +121,75 @@ function render() {
   else renderVise();
   renderBulkBar();
   saveUi();
+}
+
+/* ---------- IZVOĐAČI: lista za izbor + zaštita od duplikata ---------- */
+// Ključ za poređenje: bez razlike č/ć/c, š/s, ž/z, đ/dj/d, velika/mala slova, razmaci i interpunkcija.
+const artistKey = a => norm(a).replace(/dj/g, 'd').replace(/[^a-z0-9]+/g, ' ').trim();
+const diacriticCount = a => (String(a).match(/[čćšžđČĆŠŽĐ]/g) || []).length;
+const cleanName = a => String(a || '').replace(/\s+/g, ' ').trim();
+
+function artistStats() {
+  const m = new Map();
+  for (const s of db.songs) if (s.izvodjac) m.set(s.izvodjac, (m.get(s.izvodjac) || 0) + 1);
+  return m;
+}
+// Od više pisanja istog imena bira ono s kvačicama (pa ono koje ima više pjesama).
+function bestVariant(variants, counts) {
+  return [...variants].sort((a, b) => diacriticCount(b) - diacriticCount(a) || (counts.get(b) || 0) - (counts.get(a) || 0) || a.localeCompare(b))[0];
+}
+// Vraća ime kako treba upisati; ako je novo pisanje "bolje" (ima kvačice), ispravlja i postojeće pjesme.
+function canonicalArtist(name) {
+  const v = cleanName(name); if (!v) return '';
+  const k = artistKey(v), counts = artistStats();
+  const same = [...counts.keys()].filter(a => artistKey(a) === k);
+  if (!same.length) return v;
+  const best = bestVariant([...same, v], counts);
+  if (same.some(a => a !== best)) db.songs.forEach(s => { if (s.izvodjac && artistKey(s.izvodjac) === k) s.izvodjac = best; });
+  return best;
+}
+// Spaja već postojeće duplikate (npr. "Mirkovic" i "Mirković"). Vraća broj ispravljenih pjesama.
+function mergeArtistVariants() {
+  const counts = artistStats(), groups = new Map();
+  for (const a of counts.keys()) { const k = artistKey(a); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(a); }
+  let fixed = 0;
+  for (const vars of groups.values()) {
+    if (vars.length < 2) continue;
+    const best = bestVariant(vars, counts);
+    db.songs.forEach(s => { if (vars.includes(s.izvodjac) && s.izvodjac !== best) { s.izvodjac = best; fixed++; } });
+  }
+  db.songs.forEach(s => { const c = cleanName(s.izvodjac); if (c !== (s.izvodjac || '')) { s.izvodjac = c; fixed++; } });
+  return fixed;
+}
+
+// Padajuća lista izvođača ispod polja. Traži bez obzira na kvačice ("mirkovic" nađe "Mirković").
+function attachArtistPicker(input) {
+  const box = document.createElement('div'); box.className = 'ac-list hidden';
+  const hint = document.createElement('div'); hint.className = 'ac-hint hidden';
+  input.insertAdjacentElement('afterend', box); box.insertAdjacentElement('afterend', hint);
+  const counts = artistStats();
+  const all = [...counts.keys()].sort(collator.compare);
+  const show = () => {
+    const q = artistKey(input.value);
+    const words = q.split(' ').filter(Boolean);
+    let list = all.filter(a => { const k = artistKey(a); return words.every(w => k.split(' ').some(p => p.startsWith(w)) || k.includes(w)); });
+    if (words.length) list.sort((a, b) => (artistKey(b).startsWith(q) - artistKey(a).startsWith(q)) || counts.get(b) - counts.get(a));
+    const exact = all.find(a => artistKey(a) === q && q);
+    hint.classList.toggle('hidden', !(exact && exact !== cleanName(input.value)));
+    if (exact) hint.innerHTML = `Već postoji kao <b>${esc(exact)}</b> – biće upisano tako.`;
+    list = list.filter(a => a !== cleanName(input.value)).slice(0, 8);
+    box.innerHTML = list.map(a => `<div class="ac-item" data-v="${esc(a)}"><span>${esc(a)}</span><small>${counts.get(a)}</small></div>`).join('');
+    box.classList.toggle('hidden', !list.length || document.activeElement !== input);
+  };
+  input.addEventListener('input', show);
+  input.addEventListener('focus', show);
+  input.addEventListener('blur', () => setTimeout(() => box.classList.add('hidden'), 150));
+  box.addEventListener('pointerdown', e => e.preventDefault()); // da polje ne izgubi fokus prije izbora
+  box.addEventListener('click', e => {
+    const it = e.target.closest('.ac-item'); if (!it) return;
+    input.value = it.dataset.v; box.classList.add('hidden'); hint.classList.add('hidden');
+    input.dispatchEvent(new Event('change'));
+  });
 }
 
 /* ---------- PJESME ---------- */
@@ -235,7 +305,7 @@ function bulkEdit() {
         <label>Tonalitet<input name="tonalitet" placeholder="${keep}" autocomplete="off"></label>
         <label>Ritam / matrica<input name="ritam" placeholder="${keep}" autocomplete="off"></label>
       </div>
-      <label>Izvođač<input name="izvodjac" placeholder="${keep}" autocomplete="off"></label>
+      <label class="ac">Izvođač<input name="izvodjac" placeholder="${keep}" autocomplete="off" autocorrect="off" spellcheck="false"></label>
       <label>Dodaj u liste (odvojene zarezom)<input name="addListe" list="listeOpts" placeholder="npr. Svadbe" autocomplete="off"></label>
       <label>Ukloni iz liste<select name="rmLista"><option value="">${keep}</option>${liste.map(l => `<option>${esc(l)}</option>`).join('')}</select></label>
       <label>Napomena<input name="napomena" placeholder="${keep}" autocomplete="off"></label>
@@ -243,12 +313,13 @@ function bulkEdit() {
       <div class="btnrow"><button class="btn primary">Primijeni na ${ids.length}</button><button type="button" class="btn" data-close>Odustani</button></div>
     </form>`);
   sheet.querySelectorAll('[data-close]').forEach(b => b.onclick = closeModal);
+  attachArtistPicker(sheet.querySelector('[name="izvodjac"]'));
   sheet.querySelector('form').onsubmit = e => {
     e.preventDefault();
     const fd = new FormData(e.target);
     const sel = k => { const v = fd.get(k); return v === '__clear' ? '' : (v || null); };
     const txt = k => { const v = fd.get(k).trim(); return v ? v : null; };
-    const ch = { zanr: sel('zanr'), tempo: sel('tempo'), vokal: sel('vokal'), tonalitet: txt('tonalitet'), ritam: txt('ritam'), izvodjac: txt('izvodjac'), napomena: txt('napomena') };
+    const ch = { zanr: sel('zanr'), tempo: sel('tempo'), vokal: sel('vokal'), tonalitet: txt('tonalitet'), ritam: txt('ritam'), izvodjac: txt('izvodjac') && canonicalArtist(txt('izvodjac')), napomena: txt('napomena') };
     const bpm = parseInt(fd.get('bpm'), 10) || null;
     const add = fd.get('addListe').split(',').map(x => x.trim()).filter(Boolean);
     const rm = fd.get('rmLista');
@@ -376,7 +447,7 @@ function editSong(id) {
     <div class="sheet-head"><h2>${id ? 'Uredi pjesmu' : 'Nova pjesma'}</h2><button class="btn icon" data-close aria-label="Zatvori">✕</button></div>
     <form class="form">
       <label>Naslov<input name="naslov" required value="${esc(s.naslov)}" autocomplete="off"></label>
-      <label>Izvođač<input name="izvodjac" value="${esc(s.izvodjac)}" autocomplete="off"></label>
+      <label class="ac">Izvođač<input name="izvodjac" value="${esc(s.izvodjac)}" placeholder="Počni kucati ili izaberi…" autocomplete="off" autocorrect="off" spellcheck="false"></label>
       <div class="two">
         <label>Tonalitet<input name="tonalitet" value="${esc(s.tonalitet)}" placeholder="npr. Gm" autocomplete="off"></label>
         <label>BPM<input name="bpm" type="number" inputmode="numeric" min="30" max="300" value="${s.bpm ?? ''}"></label>
@@ -392,11 +463,12 @@ function editSong(id) {
       <div class="btnrow"><button class="btn primary">Snimi</button><button type="button" class="btn" data-close>Odustani</button></div>
     </form>`);
   sheet.querySelectorAll('[data-close]').forEach(b => b.onclick = closeModal);
+  attachArtistPicker(sheet.querySelector('[name="izvodjac"]'));
   sheet.querySelector('form').onsubmit = e => {
     e.preventDefault();
     const fd = new FormData(e.target);
     const data = {
-      naslov: fd.get('naslov').trim(), izvodjac: fd.get('izvodjac').trim(), tonalitet: fd.get('tonalitet').trim(),
+      naslov: fd.get('naslov').trim(), izvodjac: canonicalArtist(fd.get('izvodjac')), tonalitet: fd.get('tonalitet').trim(),
       bpm: parseInt(fd.get('bpm'), 10) || null, tempo: fd.get('tempo'), vokal: fd.get('vokal'), zanr: fd.get('zanr'),
       ritam: fd.get('ritam').trim(), napomena: fd.get('napomena').trim(),
       liste: fd.get('liste').split(',').map(x => x.trim()).filter(Boolean)
@@ -576,7 +648,7 @@ async function importFile(e) {
     if (!Array.isArray(songs) || !songs.every(s => s && s.id && s.naslov !== undefined)) throw new Error('Ovo nije backup repertoara.');
     const setlists = Array.isArray(data.setlists) ? data.setlists : db.setlists;
     if (!await confirmBox(`Uvesti ${songs.length} pjesama i ${setlists.length} setlista? Trenutni podaci na ovom uređaju se zamjenjuju.`, 'Uvezi', true)) return;
-    db = { version: 1, songs, setlists }; save(); ui.setlistId = null; render(); toast('Backup uvezen');
+    db = { version: 1, songs, setlists }; mergeArtistVariants(); save(); ui.setlistId = null; render(); toast('Backup uvezen');
   } catch (err) { toast('Greška: ' + err.message); }
 }
 

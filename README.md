@@ -10,7 +10,7 @@ Web aplikacija (PWA) za repertoar i setliste benda. Radi na iPadu, iPhoneu i lap
 
 ## Šta ima
 
-- **Pjesme**: pretraga (bez obzira na č/ć/š/ž), filteri po žanru, tempu, vokalu, listi i tonalitetu; dodavanje, uređivanje i brisanje pjesama.
+- **Pjesme**: pretraga (bez obzira na č/ć/š/ž), filteri po žanru, tempu, vokalu, listi i tonalitetu; dodavanje, uređivanje i brisanje pjesama. Kod izvođača se otvara lista postojećih (traži i bez kvačica), a isto ime napisano s/bez č, ć, š, ž, đ se automatski spaja u jedno – verziju s kvačicama.
 - **Grupne izmjene**: Pjesme → Odaberi → označi više pjesama (ili „Odaberi prikazane“) → Uredi / + U setlistu / Obriši.
 - **Tekst i akordi**: na pjesmi „Nađi tekst i akorde“ otvara pretragu (Google, pesmarica.rs, tekstovi.net, Ultimate Guitar, YouTube); tekst zalijepiš u aplikaciju. Prepoznaje akorde iznad teksta i ChordPro format (`[Am]tekst`), transpozicija ♭/♯ (H = si, B = si-bemol), auto-scroll i veličina slova na bini. Tekstovi se čuvaju samo na uređaju i u backupu, ne u repou.
 - **Šta dalje?**: na bini (✨) ili u setlisti (✨ Prijedlog) predlaže pjesme koje se dobro nastavljaju na trenutnu – po tonalitetu (isti, paralelni, susjedni u kvintnom krugu), tempu/BPM-u (isti, diži, smiri), žanru, ritmu i vokalu; preskače ono što je već u setlisti ili svirano te večeri (20+ s na bini) i isti izvođač zaredom. Radi bez interneta.

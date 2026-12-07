@@ -269,3 +269,17 @@ button { cursor: pointer; }
 .sugrow .btn { flex-shrink: 0; }
 .list.sug .row .main { min-width: 0; }
 .sugopts { grid-template-columns: minmax(0, 1fr); }
+
+/* Izbor izvođača */
+.form label.ac { position: relative; }
+.ac-list {
+  position: absolute; left: 0; right: 0; top: 100%; z-index: 5; margin-top: 4px;
+  background: var(--bg3); border: 1px solid var(--line); border-radius: 10px; overflow-y: auto; max-height: 40dvh;
+  box-shadow: 0 10px 30px rgba(0,0,0,.5);
+}
+.ac-item { display: flex; justify-content: space-between; gap: 10px; padding: 11px 12px; color: var(--text); font-size: 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.ac-item:last-child { border-bottom: 0; }
+.ac-item:active, .ac-item:hover { background: var(--bg2); }
+.ac-item small { color: var(--muted); }
+.ac-hint { font-size: 13px; color: var(--accent); }
+.ac-hint b { color: var(--text); }

@@ -1,5 +1,5 @@
 // Offline keš. Povećaj VERSION kad mijenjaš fajlove aplikacije.
-const VERSION = 'repertoar-v4';
+const VERSION = 'repertoar-v5';
 const FILES = [
   './', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
   'data/songs.json', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'
