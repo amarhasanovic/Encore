@@ -132,7 +132,10 @@ button { cursor: pointer; }
 .card .main { flex: 1; min-width: 0; }
 .card .t { font-weight: 700; font-size: 17px; }
 .card .a { color: var(--muted); font-size: 14px; }
-.setlist-head { padding: 12px 16px; display: flex; gap: 8px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+.setlist-head {
+  padding: 12px 16px; display: flex; gap: 8px; flex-wrap: wrap; border-bottom: 1px solid var(--line);
+  position: sticky; top: 0; z-index: 2; background: var(--bg);
+}
 .reorder { display: flex; gap: 4px; }
 .reorder .btn { width: 34px; height: 34px; padding: 0; font-size: 16px; }
 .row.pause .t { color: var(--accent); font-style: italic; }
@@ -324,3 +327,10 @@ body.readonly .handle, body.readonly [data-st="ideas"], body.readonly .draghint 
 body.nodelete [data-a="del"], body.nodelete [data-bulk="delete"],
 body.nodelete [data-act="import"], body.nodelete [data-act="reset"] { display: none !important; }
 body.nodelete .owner-only { display: none !important; }
+
+/* Bina: linkovi za tekst i akorde */
+.stage-links { margin-top: 3vh; text-align: center; }
+.stage-links-t { color: #999; font-size: 14px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 8px; }
+.stage-links .btnrow { justify-content: center; }
+.stage-links .btn { text-decoration: none; color: var(--text, #fff); }
+.stage-links .btn.primary { color: var(--accent-ink, #000); }

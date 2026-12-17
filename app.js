@@ -127,7 +127,7 @@ document.querySelectorAll('.tabbar button').forEach(b => b.addEventListener('cli
   if (ui.tab !== b.dataset.tab) { selectMode = false; selected.clear(); }
   ui.tab = b.dataset.tab; ui.editMode = false; render(); view.scrollTop = 0;
 }));
-$('#back').addEventListener('click', () => { ui.setlistId = null; ui.editMode = false; render(); });
+$('#back').addEventListener('click', () => { ui.setlistId = null; ui.editMode = false; selectMode = false; selected.clear(); render(); });
 
 function setHeader(title, actionsHtml = '', back = false) {
   $('#title').textContent = title;
@@ -284,14 +284,32 @@ let selectMode = false;
 
 function setSelectMode(on) {
   selectMode = on; if (!on) selected.clear();
-  renderPjesme();
+  render();
 }
+
+// Pjesme u otvorenoj setlisti (bez pauza i obrisanih), redom i bez duplikata.
+function setlistSongs(l) { return [...new Set(l.items.filter(i => i.s && songById(i.s)).map(i => i.s))]; }
 
 function renderBulkBar() {
   const bar = $('#bulkbar');
-  bar.classList.toggle('hidden', !(selectMode && ui.tab === 'pjesme'));
+  const l = ui.tab === 'setliste' && ui.setlistId && setlistById(ui.setlistId);
+  bar.classList.toggle('hidden', !(selectMode && (ui.tab === 'pjesme' || l)));
   if (!selectMode) return;
   const n = selected.size;
+  if (l) {
+    const ids = setlistSongs(l);
+    const allOn = ids.length > 0 && ids.every(id => selected.has(id));
+    bar.innerHTML = `
+      <div class="bulk-info"><b>${n}</b> odabrano
+        <button class="linkbtn" data-bulk="all">${allOn ? 'Poništi sve' : `Odaberi sve (${ids.length})`}</button></div>
+      <div class="btnrow">
+        <button class="btn small primary" data-bulk="edit" ${n ? '' : 'disabled'}>Uredi</button>
+        <button class="btn small" data-bulk="stage" ${n ? '' : 'disabled'}>▶ Bina</button>
+        <button class="btn small" data-bulk="setlist" ${n ? '' : 'disabled'}>+ U setlistu</button>
+        <button class="btn small danger" data-bulk="remove" ${n ? '' : 'disabled'}>Ukloni iz setliste</button>
+      </div>`;
+    return;
+  }
   const visible = filteredSongs();
   const allOn = visible.length > 0 && visible.every(s => selected.has(s.id));
   bar.innerHTML = `
@@ -307,6 +325,21 @@ function renderBulkBar() {
 $('#bulkbar').addEventListener('click', async e => {
   const b = e.target.closest('[data-bulk]'); if (!b || b.disabled) return;
   const act = b.dataset.bulk;
+  const l = ui.tab === 'setliste' && ui.setlistId && setlistById(ui.setlistId);
+  if (l) {
+    if (act === 'all') {
+      const ids = setlistSongs(l), allOn = ids.every(id => selected.has(id));
+      ids.forEach(id => allOn ? selected.delete(id) : selected.add(id));
+      return render();
+    }
+    if (act === 'stage') return openStage(l.items.filter(i => i.s && selected.has(i.s)), 0);
+    if (act === 'remove') {
+      const n = selected.size;
+      if (!await confirmBox(`Ukloniti ${pjesmuAcc(n)} iz setliste „${l.naziv}“? Pjesme ostaju u repertoaru.`, 'Ukloni', true)) return;
+      l.items = l.items.filter(i => !selected.has(i.s));
+      save(); setSelectMode(false); toast(`Uklonjeno iz setliste: ${n}`); return;
+    }
+  }
   if (act === 'all') {
     const visible = filteredSongs();
     const allOn = visible.every(s => selected.has(s.id));
@@ -573,11 +606,14 @@ function renderSetliste() {
 
 function renderSetlist() {
   const l = setlistById(ui.setlistId);
-  setHeader(l.naziv, `<button class="btn primary" data-act="stage-list" ${l.items.length ? '' : 'disabled'}>▶ Bina</button>`, true);
-  const edit = ui.editMode;
+  setHeader(l.naziv, selectMode
+    ? `<button class="btn primary" data-act="select-off">Gotovo</button>`
+    : `${l.items.length ? '<button class="btn" data-act="select-on">Odaberi</button>' : ''}
+       <button class="btn primary" data-act="stage-list" ${l.items.length ? '' : 'disabled'}>▶ Bina</button>`, true);
+  const edit = ui.editMode && !selectMode, sel = selectMode;
   let n = 0;
   const rows = l.items.map((it, i) => {
-    const handle = `<span class="handle" data-handle aria-label="Povuci za promjenu redoslijeda" title="Povuci">≡</span>`;
+    const handle = sel ? '' : `<span class="handle" data-handle aria-label="Povuci za promjenu redoslijeda" title="Povuci">≡</span>`;
     const controls = (edit ? `<div class="reorder">
         <button class="btn" data-up="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Gore">↑</button>
         <button class="btn" data-down="${i}" ${i === l.items.length - 1 ? 'disabled' : ''} aria-label="Dole">↓</button>
@@ -587,7 +623,8 @@ function renderSetlist() {
     }
     const s = songById(it.s); n++;
     if (!s) return `<li class="row" data-idx="${i}"><span class="num">${n}</span><div class="main"><div class="t">(obrisana pjesma)</div></div>${controls}</li>`;
-    return `<li class="row" data-idx="${i}"><span class="num">${n}</span>
+    const on = sel && selected.has(s.id);
+    return `<li class="row${on ? ' sel' : ''}" data-idx="${i}" data-sid="${esc(s.id)}">${sel ? `<span class="check ${on ? 'on' : ''}">${on ? '✓' : ''}</span>` : ''}<span class="num">${n}</span>
       <div class="main"><div class="t">${esc(s.naslov)}</div><div class="a">${esc(s.izvodjac || '—')}${s.ritam ? ' · ' + esc(s.ritam) : ''}</div></div>
       ${edit ? '' : `<div class="meta">${songMeta(s)}</div>`}${controls}</li>`;
   }).join('');
@@ -596,12 +633,12 @@ function renderSetlist() {
       <button class="btn primary small" data-act="pick">+ Pjesme</button>
       <button class="btn small" data-act="suggest">✨ Prijedlog</button>
       <button class="btn small" data-act="pause">+ Pauza</button>
-      <button class="btn small" data-act="edit-mode">${edit ? 'Gotovo' : 'Uredi'}</button>
+      ${sel ? '' : `<button class="btn small" data-act="edit-mode">${edit ? 'Gotovo' : 'Uredi'}</button>`}
       <button class="btn small" data-act="rename">Preimenuj</button>
       <button class="btn small" data-act="dup">Kopiraj</button>
       <button class="btn small danger" data-act="del-list">Obriši</button>
     </div>
-    ${l.items.length > 1 ? '<div class="draghint">Povuci ≡ gore ili dole za promjenu redoslijeda</div>' : ''}
+    ${l.items.length > 1 && !sel ? '<div class="draghint">Povuci ≡ gore ili dole za promjenu redoslijeda</div>' : ''}
     ${l.items.length ? `<ul class="list" id="setlist-rows">${rows}</ul>` : `<div class="empty"><p>Setlista je prazna.</p><button class="btn primary" data-act="pick">+ Dodaj pjesme</button></div>`}`;
 }
 
@@ -804,8 +841,8 @@ function searchLinks(s) {
   ];
 }
 
-// Sheet: traži na internetu + zalijepi tekst.
-function editText(id) {
+// Sheet: traži na internetu + zalijepi tekst. `after` = poziva se poslije snimanja (npr. bina).
+function editText(id, after) {
   const s = songById(id); if (!s) return;
   openModal(`
     <div class="sheet-head"><div><h2>Tekst i akordi</h2><div class="sub">${esc(s.naslov)}${s.izvodjac ? ' · ' + esc(s.izvodjac) : ''}</div></div>
@@ -832,13 +869,13 @@ function editText(id) {
   };
   const clear = sheet.querySelector('[data-clear]');
   if (clear) clear.onclick = async () => {
-    if (await confirmBox('Obrisati tekst ove pjesme?', 'Obriši', true)) { s.tekst = ''; setTransp(s.id, 0); save(); render(); toast('Tekst obrisan'); }
+    if (await confirmBox('Obrisati tekst ove pjesme?', 'Obriši', true)) { s.tekst = ''; setTransp(s.id, 0); save(); render(); toast('Tekst obrisan'); if (after) after(); }
   };
   form.onsubmit = e => {
     e.preventDefault();
     s.tekst = ta.value.replace(/\r\n?/g, '\n').replace(/\s+$/, '');
     save(); closeModal(); render(); toast(s.tekst ? 'Tekst snimljen' : 'Tekst obrisan');
-    if (s.tekst) openSong(id);
+    if (after) after(); else if (s.tekst) openSong(id);
   };
 }
 
@@ -1050,7 +1087,8 @@ function drawStage() {
   if (it.s !== st.shownId) { notePlayed(); st.shownId = it.s || null; st.shownAt = Date.now(); }
   const nextBar = `<div class="stage-next"><span>${st.i > 0 ? '‹ ' + esc(itemLabel(st.items[st.i - 1])) : ''}</span>
       <span>${next ? 'Sljedeća: <b>' + esc(itemLabel(next)) + '</b> ›' : '<b>Kraj setliste</b>'}</span></div>`;
-  const top = `<div class="stage-top"><span>${st.i + 1} / ${total}</span><div class="stage-actions"><button class="btn" data-st="ideas">✨ Šta dalje?</button><button class="btn" data-stage-close>✕ Zatvori</button></div></div>`;
+  const isSong = it.s && songById(it.s);
+  const top = `<div class="stage-top"><span>${st.i + 1} / ${total}</span><div class="stage-actions">${isSong ? '<button class="btn" data-st="text" aria-label="Tekst i akordi">🔎</button>' : ''}<button class="btn" data-st="ideas">✨ Šta dalje?</button><button class="btn" data-stage-close>✕ Zatvori</button></div></div>`;
   stage.classList.remove('textmode');
 
   if (it.p !== undefined) {
@@ -1068,7 +1106,7 @@ function drawStage() {
       <div class="stage-top">
         <div class="stage-head"><span class="cnt">${st.i + 1}/${total}</span>
           <b>${esc(s.naslov)}</b><span class="art">${esc(s.izvodjac || '')}</span></div>
-        <div class="stage-actions"><button class="btn" data-st="ideas" aria-label="Šta dalje?">✨</button><button class="btn" data-stage-close>✕</button></div></div>
+        <div class="stage-actions"><button class="btn" data-st="text" aria-label="Tekst i akordi">🔎</button><button class="btn" data-st="ideas" aria-label="Šta dalje?">✨</button><button class="btn" data-stage-close>✕</button></div></div>
       <div class="stage-chips">
         ${key ? `<span class="chip">Ton <b>${esc(key)}</b>${n ? ` <small>(orig. ${esc(s.tonalitet)})</small>` : ''}</span>` : ''}
         ${s.bpm || s.tempo ? `<span class="chip"><b>${s.bpm ? s.bpm + ' BPM' : esc(s.tempo)}</b></span>` : ''}
@@ -1100,6 +1138,10 @@ function drawStage() {
       <div class="stage-artist">${esc(s.izvodjac || '')}${s.vokal ? ' · ' + esc(s.vokal) + ' vokal' : ''}</div>
       ${badges.length ? `<div class="stage-badges">${badges.map(([k, v]) => `<div class="stage-badge"><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div>` : ''}
       ${s.napomena ? `<div class="stage-note">${esc(s.napomena)}</div>` : ''}
+      ${isSong ? `<div class="stage-links">
+        <div class="stage-links-t">Tekst i akordi</div>
+        <div class="btnrow">${searchLinks(s).map(([n, u]) => `<a class="btn" href="${esc(u)}" target="_blank" rel="noopener">${esc(n)} ↗</a>`).join('')}
+          <button class="btn primary" data-st="text">＋ Zalijepi tekst</button></div></div>` : ''}
     </div>` + nextBar;
 }
 function stageGo(d) {
@@ -1123,6 +1165,7 @@ function stagePage(d) {
 function stageAction(a) {
   const s = currentSong();
   if (a === 'ideas') return suggestOnStage();
+  if (a === 'text' && s) { stopScroll(); return editText(s.id, drawStage); }
   if (a === 'prev') return stageGo(-1);
   if (a === 'next') return stageGo(1);
   if (a === 'fs-' || a === 'fs+') {
@@ -1162,6 +1205,7 @@ stage.addEventListener('touchend', e => {
 });
 stage.addEventListener('click', e => {
   if (e.target.closest('[data-stage-close]')) { closeStage(); return; }
+  if (e.target.closest('a')) return; // linkovi za tekst/akorde se otvaraju, ne mijenjaju pjesmu
   const b = e.target.closest('[data-st]');
   if (b) { if (!b.disabled) stageAction(b.dataset.st); return; }
   if (swiped) { swiped = false; return; }
@@ -1248,7 +1292,7 @@ document.addEventListener('click', async e => {
   const l = ui.setlistId && setlistById(ui.setlistId);
 
   if (act === 'new-song') return editSong(null);
-  if (act === 'select-on') return setSelectMode(true);
+  if (act === 'select-on') { ui.editMode = false; return setSelectMode(true); }
   if (act === 'select-off') return setSelectMode(false);
   if (act === 'stage-filtered') {
     const list = filteredSongs();
@@ -1280,7 +1324,7 @@ document.addEventListener('click', async e => {
   const stageList = t.closest('[data-stage-list]');
   if (stageList) { const sl = setlistById(stageList.dataset.stageList); if (sl) openStage(sl.items, 0); return; }
   const openList = t.closest('[data-open-list]');
-  if (openList) { ui.setlistId = openList.dataset.openList; ui.editMode = false; render(); view.scrollTop = 0; return; }
+  if (openList) { ui.setlistId = openList.dataset.openList; ui.editMode = false; selectMode = false; selected.clear(); render(); view.scrollTop = 0; return; }
 
   if (l && ui.editMode) {
     const up = t.closest('[data-up]'), down = t.closest('[data-down]'), rm = t.closest('[data-rm]');
@@ -1289,6 +1333,12 @@ document.addEventListener('click', async e => {
     if (down) return swap(+down.dataset.down, +down.dataset.down + 1);
     if (rm) { l.items.splice(+rm.dataset.rm, 1); save(); return render(); }
     return;
+  }
+  if (l && selectMode) {
+    const row = t.closest('[data-sid]'); if (!row) return;
+    const id = row.dataset.sid;
+    selected.has(id) ? selected.delete(id) : selected.add(id);
+    return render();
   }
   if (l) {
     const row = t.closest('[data-idx]');
