@@ -5,6 +5,8 @@
 //   bands/{kod}                 { owner: uid, created }
 //   bands/{kod}/members/{uid}   { role: 'owner'|'editor'|'viewer', name, invite?, joined }
 //   bands/{kod}/invites/{token} { role, created, by }       – pozivni linkovi
+//   bands/{kod}/devices/{token} { role, name, by, expires } – jednokratni link za drugi uređaj istog člana
+//     (npr. iPhone: aplikacija na početnom ekranu ne dijeli memoriju sa Safarijem)
 //   bands/{kod}/songs/{id}      – pjesme
 //   bands/{kod}/setlists/{id}   – setliste
 // Ko smije šta provjerava baza (firestore.rules), ne aplikacija:
@@ -30,6 +32,7 @@ const firebaseConfig = {
 const BAND_KEY = 'encore.band';
 const PENDING_KEY = 'encore.pending'; // {mode:'create'|'join', invite, name} dok ulazak u bend ne završi
 const NAME_KEY = 'encore.name';
+const DEVICE_TTL = 24 * 3600 * 1000; // link za drugi uređaj važi 24 h i samo jednom
 const KINDS = ['songs', 'setlists'];
 const ROLE_LABEL = { owner: 'Vođa', editor: 'Uređuje', viewer: 'Samo gleda' };
 const App = window.EncoreApp;
@@ -60,7 +63,15 @@ const rand = n => {
   return [...crypto.getRandomValues(new Uint8Array(n))].map(x => abc[x % abc.length]).join('');
 };
 const normCode = c => String(c || '').trim().toLowerCase().replace(/\s+/g, '');
-const inviteLink = (code, token) => `${location.origin}${location.pathname}?band=${encodeURIComponent(code)}&inv=${encodeURIComponent(token)}`;
+const inviteLink = (code, token, key = 'inv') => `${location.origin}${location.pathname}?band=${encodeURIComponent(code)}&${key}=${encodeURIComponent(token)}`;
+// Iz linka (ili samo upita) izvuci kod benda i pozivnicu / link za drugi uređaj.
+function parseLink(str) {
+  const t = String(str || '').trim();
+  let q = t.includes('?') ? t.slice(t.indexOf('?') + 1) : t;
+  q = q.split('#')[0];
+  const p = new URLSearchParams(q);
+  return { band: normCode(p.get('band')), inv: (p.get('inv') || '').trim(), dev: (p.get('dev') || '').trim() };
+}
 const canEdit = () => role === 'owner' || role === 'editor';
 const getPending = () => { try { return JSON.parse(localStorage.getItem(PENDING_KEY) || 'null'); } catch (e) { return null; } };
 const ref = (...p) => doc(fb.fs, 'bands', band, ...p);
@@ -123,6 +134,18 @@ async function becomeMember(p) {
     await setDoc(ref(), { owner: uid, created: Date.now() });
     await setDoc(meRef, { role: 'owner', name: p.name || '', joined: Date.now() });
     return 'owner';
+  }
+  if (p.device) {
+    // Isti član na drugom uređaju: uloga i ime iz linka, a link se pri ulasku briše (jednokratan).
+    const dv = await getDoc(ref('devices', p.device));
+    if (!dv.exists() || dv.data().expires < Date.now()) { const e = new Error('Link za drugi uređaj je već iskorišten ili je istekao. Napravi novi.'); e.code = 'bad-invite'; throw e; }
+    const d = dv.data();
+    const b = writeBatch(fb.fs);
+    b.set(meRef, { role: d.role, name: d.name || p.name || '', device: p.device, joined: Date.now() });
+    b.delete(ref('devices', p.device));
+    await b.commit();
+    if (d.name) localStorage.setItem(NAME_KEY, d.name);
+    return d.role;
   }
   const inv = await getDoc(ref('invites', p.invite));
   if (!inv.exists()) { const e = new Error('Pozivni link nije važeći ili je poništen.'); e.code = 'bad-invite'; throw e; }
@@ -350,6 +373,12 @@ async function createInvite(r) {
   await setDoc(ref('invites', token), { role: r, created: Date.now(), by: uid });
   return inviteLink(band, token);
 }
+async function createDeviceLink() {
+  const token = rand(20);
+  const me = members.get(uid) || {};
+  await setDoc(ref('devices', token), { role, name: me.name || '', by: uid, expires: Date.now() + DEVICE_TTL });
+  return inviteLink(band, token, 'dev');
+}
 async function revokeInvites() {
   const all = await getDocs(collection(fb.fs, 'bands', band, 'invites'));
   await Promise.all(all.docs.map(d => deleteDoc(d.ref)));
@@ -403,8 +432,11 @@ function renderBox(el) {
       <p>Svi članovi benda vide iste pjesme, setliste i tekstove, i izmjene se pojave kod svih za par sekundi. Radi i bez interneta.</p>
       <p>U bend se ulazi samo preko pozivnog linka koji pošalje vođa benda. Vođa bira ko smije uređivati, a ko samo gledati.</p>
       ${status.msg ? `<p class="sync-err">⚠ ${esc(status.msg)}</p>` : ''}
-      <div class="btnrow"><button class="btn primary" data-sync="create">Napravi bend</button></div>
-      <p style="margin-top:10px">Dobio si link? Samo ga otvori – aplikacija te pita da uđeš u bend.</p>`;
+      <div class="btnrow">
+        <button class="btn primary" data-sync="create">Napravi bend</button>
+        <button class="btn" data-sync="paste">Imam link</button>
+      </div>
+      <p style="margin-top:10px">Dobio si link? Otvori ga, ili ga kopiraj i ovdje dodirni „Imam link“ (npr. u aplikaciji na početnom ekranu).</p>`;
   } else {
     const owner = role === 'owner';
     el.innerHTML = `
@@ -416,6 +448,9 @@ function renderBox(el) {
           <button class="btn primary" data-sync="inv-editor">Link za uređivanje</button>
           <button class="btn" data-sync="inv-viewer">Link samo za gledanje</button>
         </div>` : ''}
+      ${role ? `
+        <div class="label-s">Isti si član i na drugom uređaju ili u aplikaciji s početnog ekrana:</div>
+        <div class="btnrow"><button class="btn" data-sync="device">Link za moj drugi uređaj</button></div>` : ''}
       ${members.size ? `<div class="label-s">Članovi (${members.size}):</div>${memberList()}` : ''}
       <div class="btnrow" style="margin-top:12px">
         ${owner ? '<button class="btn" data-sync="revoke">Poništi sve pozivne linkove</button>' : ''}
@@ -461,6 +496,20 @@ async function onBoxClick(e) {
       copy(url, 'Pozivni link kopiran');
     } catch (err) { App.toast(errorText(err)); }
   }
+  if (a === 'device') {
+    if (!navigator.onLine) return App.toast('Za link treba internet');
+    try {
+      const url = await createDeviceLink();
+      await App.inputBox('Kopiraj link i otvori ga na drugom uređaju (ili u aplikaciji s početnog ekrana: Više → Imam link). Važi 24 h, samo jednom.', url, 'OK');
+      copy(url, 'Link kopiran');
+    } catch (err) { App.toast(errorText(err)); }
+  }
+  if (a === 'paste') {
+    const txt = await App.inputBox('Zalijepi pozivni link', '', 'Dalje'); if (!txt) return;
+    const l = parseLink(txt);
+    if (!l.band || (!l.inv && !l.dev)) return App.toast('To nije pozivni link');
+    confirmJoin(l.band, l, null);
+  }
   if (a === 'revoke') {
     if (!await App.confirmBox('Poništiti sve poslane pozivne linkove? Ko je već u bendu ostaje, ali niko novi ne može ući preko starih linkova.', 'Poništi', true)) return;
     try { const n = await revokeInvites(); App.toast(`Poništeno linkova: ${n}`); } catch (err) { App.toast(errorText(err)); }
@@ -469,7 +518,7 @@ async function onBoxClick(e) {
     const owner = role === 'owner';
     if (!role) { leaveLocal(); App.toast('Odspojeno'); return; } // nije ni ušao u bend
     const msg = owner
-      ? 'Odspojiti ovaj uređaj? Ostaješ vođa, ali za povratak na ovaj uređaj ti treba pozivni link (napravi ga s drugog uređaja ili prije odspajanja). Podaci ostaju na uređaju.'
+      ? 'Odspojiti ovaj uređaj? Ostaješ vođa, ali za povratak na ovaj uređaj ti treba link (napravi ga s drugog uređaja ili prije odspajanja: „Link za moj drugi uređaj“). Podaci ostaju na uređaju.'
       : 'Napustiti bend? Podaci ostaju na ovom uređaju, ali se više ne sinhronizuju. Za povratak ti treba novi pozivni link.';
     if (!await App.confirmBox(msg, owner ? 'Odspoji' : 'Napusti', true)) return;
     if (!owner && uid) { try { await deleteDoc(ref('members', uid)); } catch (err) { /* offline – svejedno odspoji */ } }
@@ -488,19 +537,31 @@ function copy(t, msg) {
     .then(() => App.toast(msg)).catch(() => App.inputBox('Kopiraj ručno', t, 'OK'));
 }
 
-async function joinFromLink(code, token) {
+async function joinFromLink(code, l) {
   if (!navigator.onLine) return App.toast('Za ulazak u bend treba internet');
-  const name = await askName(); if (name === null) return;
-  start(code, { mode: 'join', invite: token, name });
+  if (l.dev) {
+    // Isti član – ime dolazi iz linka
+    start(code, { mode: 'join', device: l.dev, name: localStorage.getItem(NAME_KEY) || '' });
+  } else {
+    const name = await askName(); if (name === null) return;
+    start(code, { mode: 'join', invite: l.inv, name });
+  }
   App.toast('Ulazim u bend…');
+}
+
+async function confirmJoin(code, l, saved) {
+  const msg = saved ? `Prebaciti se u drugi bend? Trenutno si u ${saved}.`
+    : l.dev ? 'Povezati ovaj uređaj s tvojim članstvom u bendu?'
+      : 'Ući u zajednički repertoar benda? Pjesme, setliste i tekstovi će se sinhronizovati s ostalima.';
+  if (await App.confirmBox(msg, 'Uđi u bend')) joinFromLink(code, l);
 }
 
 /* ---------- pokretanje ---------- */
 window.EncoreSync = { connected: () => !!band, renderBox, code: () => band, canEdit: () => !band || canEdit() };
 
 (async () => {
-  const params = new URLSearchParams(location.search);
-  const invBand = normCode(params.get('band')), invToken = (params.get('inv') || '').trim();
+  const link = parseLink(location.search);
+  const invBand = link.band;
   if (invBand) history.replaceState(null, '', location.pathname);
   const saved = localStorage.getItem(BAND_KEY);
   if (saved) start(saved);
@@ -508,10 +569,9 @@ window.EncoreSync = { connected: () => !!band, renderBox, code: () => band, canE
   const vise = document.getElementById('syncBox'); if (vise) renderBox(vise);
   if (invBand) {
     setTimeout(async () => {
-      if (!invToken) { App.toast('Ovaj link nema pozivnicu – traži novi link od vođe benda'); return; }
+      if (!link.inv && !link.dev) { App.toast('Ovaj link nema pozivnicu – traži novi link od vođe benda'); return; }
       if (invBand === saved) { App.toast('Već si u ovom bendu'); return; }
-      const msg = saved ? `Prebaciti se u drugi bend? Trenutno si u ${saved}.` : 'Ući u zajednički repertoar benda? Pjesme, setliste i tekstovi će se sinhronizovati s ostalima.';
-      if (await App.confirmBox(msg, 'Uđi u bend')) joinFromLink(invBand, invToken);
+      confirmJoin(invBand, link, saved);
     }, 600);
   }
 })();

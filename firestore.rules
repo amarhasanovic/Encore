@@ -6,12 +6,14 @@ rules_version = '2';
 //   i to tačno s ulogom koju je vođa upisao u link.
 // - viewer = samo gleda, editor = dodaje i mijenja pjesme i setliste (ne briše pjesme),
 //   owner = još i briše pjesme, upravlja članovima i pozivnim linkovima.
+// - Svaki član može napraviti jednokratni link (24 h) za svoj drugi uređaj, s istom ulogom.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /bands/{band} {
       function signedIn() { return request.auth != null; }
       function bandPath() { return /databases/$(database)/documents/bands/$(band); }
       function memberPath(u) { return /databases/$(database)/documents/bands/$(band)/members/$(u); }
+      function devicePath(t) { return /databases/$(database)/documents/bands/$(band)/devices/$(t); }
       function invitePath(t) { return /databases/$(database)/documents/bands/$(band)/invites/$(t); }
       function isMember() { return signedIn() && exists(memberPath(request.auth.uid)); }
       function myRole() { return get(memberPath(request.auth.uid)).data.role; }
@@ -42,6 +44,21 @@ service cloud.firestore {
         allow create: if isOwner() && validRole(request.resource.data.role) && token.size() >= 16;
       }
 
+      // Link za drugi uređaj istog člana: pravi ga član, s vlastitom ulogom; važi najviše 24 h i
+      // briše se u istom upisu kojim novi uređaj postaje član (jednokratan).
+      match /devices/{token} {
+        allow get: if signedIn();
+        allow create: if isMember() && token.size() >= 16
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.role == myRole()
+          && request.resource.data.expires is int
+          && request.resource.data.expires <= request.time.toMillis() + 87000000;
+        allow delete: if isOwner()
+          || (signedIn() && resource.data.by == request.auth.uid)
+          || (signedIn() && existsAfter(memberPath(request.auth.uid))
+              && getAfter(memberPath(request.auth.uid)).data.get('device', '') == token);
+      }
+
       match /members/{uid} {
         allow read: if isMember();
         // Upis sebe: osnivač kao vođa, ili preko pozivnog linka s ulogom iz linka.
@@ -51,6 +68,11 @@ service cloud.firestore {
           || ('invite' in request.resource.data
             && exists(invitePath(request.resource.data.invite))
             && request.resource.data.role == get(invitePath(request.resource.data.invite)).data.role)
+          || ('device' in request.resource.data
+            && exists(devicePath(request.resource.data.device))
+            && !existsAfter(devicePath(request.resource.data.device))
+            && request.resource.data.role == get(devicePath(request.resource.data.device)).data.role
+            && request.time.toMillis() < get(devicePath(request.resource.data.device)).data.expires)
         );
         // Uloge mijenja samo vođa; ukloniti može vođa, a član može sam izaći.
         allow update: if isOwner() && validRole(request.resource.data.role);
